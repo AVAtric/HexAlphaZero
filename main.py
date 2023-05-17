@@ -5,7 +5,9 @@ from copy import deepcopy
 from q_agent import QAgent, EpsilonGreedySelector
 from hex_engine import HexPosition
 from a2c_agent import A2CAgent, train_a2c_agent
-from helper import train_stage, plot_losses
+from helper import train_stage, plot_losses, read_config, db_connect, \
+    get_replays, preprocess_data, train_hex_model
+from mcts import HexModel
 
 
 def train_q_agent(agent, base_epsilon, decay, pre_train=True):
@@ -51,23 +53,23 @@ def train_q_agent(agent, base_epsilon, decay, pre_train=True):
 
 
 def pre_train_a2c(agent, size):
-    agent = train_stage(agent, size, 1000, 0, "Minimum", "a2c")
+    agent = train_stage(agent, size, 10000, 0, "Minimum", "a2c")
     plot_losses(agent.losses, "A2C Agent pre-train Minimum", True)
     agent.losses = []
 
-    agent = train_stage(agent, size, 1000, 0, "Beginner", "a2c")
+    agent = train_stage(agent, size, 10000, 0, "Beginner", "a2c")
     plot_losses(agent.losses, "A2C Agent pre-train Beginner", True)
     agent.losses = []
 
-    agent = train_stage(agent, size, 1000, 0, "Average", "a2c")
+    agent = train_stage(agent, size, 10000, 0, "Average", "a2c")
     plot_losses(agent.losses, "A2C Agent pre-train Average", True)
     agent.losses = []
 
-    agent = train_stage(agent, size, 1000, 0, "Good", "a2c")
+    agent = train_stage(agent, size, 10000, 0, "Good", "a2c")
     plot_losses(agent.losses, "A2C Agent pre-train Good", True)
     agent.losses = []
 
-    agent = train_stage(agent, size, 1000, 0, "Strong", "a2c")
+    agent = train_stage(agent, size, 10000, 0, "Strong", "a2c")
     plot_losses(agent.losses, "A2C Agent pre-train Strong", True)
     agent.losses = []
 
@@ -75,21 +77,19 @@ def pre_train_a2c(agent, size):
 
 
 def main_train_a2c(agent, average, good, strong):
-    # decay_rate = 0.995
-
-    agent = train_a2c_agent(agent, average, 1000, "Beginner",)
+    agent = train_a2c_agent(agent, average, 10000, "Beginner",)
     plot_losses(agent.losses, "A2C Agent Beginner", True)
     agent.losses = []
 
-    agent = train_a2c_agent(agent, good, 1000, "Average")
+    agent = train_a2c_agent(agent, good, 10000, "Average")
     plot_losses(agent.losses, "A2C Agent Average", True)
     agent.losses = []
 
-    agent = train_a2c_agent(agent, strong, 1000, "Good")
+    agent = train_a2c_agent(agent, strong, 10000, "Good")
     plot_losses(agent.losses, "A2C Agent Good", True)
     agent.losses = []
 
-    agent = train_a2c_agent(agent, strong, 1000, "Strong")
+    agent = train_a2c_agent(agent, strong, 10000, "Strong")
     plot_losses(agent.losses, "A2C Agent Strong", True)
     agent.losses = []
 
@@ -120,20 +120,36 @@ def test_agents(q, a2c):
 
 
 if __name__ == '__main__':
-    board_size = 7
+    conf = read_config()
+    client = db_connect(conf)
+
+    db = client['gameplay_db']
+
+    gameplays_db = db['gameplays']
+
+    replays = get_replays(gameplays_db)
+    data = preprocess_data(replays)
+
+    board_size = len(replays[0]['gameplay'][0])
+    model = HexModel(board_size)
+    train_hex_model(model, data)
+    exit()
+
+    board_size = int(conf['size'])
     learning_rate = 0.1
     gamma = 0.99
     epsilon = 0.9
     decay_factor = 0.999
     hidden_size = 128
+    lambd = 0.8
     episodes = 1000
 
     q_agent_file = Path("q_agent.pt")
     a2c_agent_actor_file = Path("actor-a2c_agent.pt")
     a2c_agent_critic_file = Path("critic-a2c_agent.pt")
 
-    q_agent = QAgent(board_size, learning_rate, gamma, EpsilonGreedySelector(epsilon))
-    a2c_agent = A2CAgent(board_size, learning_rate, gamma, hidden_size)
+    q_agent = QAgent(board_size, 3e-4, 0.98, EpsilonGreedySelector(epsilon))
+    a2c_agent = A2CAgent(board_size, learning_rate, gamma, lambd, hidden_size)
 
     if q_agent_file.is_file():
         print(f"Q-Agent model loading...")
@@ -143,7 +159,7 @@ if __name__ == '__main__':
         print(f"A2C Agent model loading...")
         a2c_agent.load(a2c_agent_actor_file, a2c_agent_critic_file)
 
-    q_average, q_good, q_strong = train_q_agent(q_agent, epsilon, decay_factor, False)
+    q_average, q_good, q_strong = train_q_agent(q_agent, epsilon, decay_factor)
 
     a2c_agent = pre_train_a2c(a2c_agent, board_size)
 
@@ -153,4 +169,4 @@ if __name__ == '__main__':
     q_strong.save(q_agent_file)
     a2c_agent.save(a2c_agent_actor_file, a2c_agent_critic_file)
 
-    test_agents(q_agent, a2c_agent)
+    test_agents(q_strong, a2c_agent)

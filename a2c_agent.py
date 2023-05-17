@@ -11,17 +11,7 @@ from evaluation import calc_local_reward
 
 
 class ActorCritic(nn.Module):
-    """
-    A neural network model for the Actor-Critic algorithm.
-    """
     def __init__(self, input_size, hidden_size, num_actions):
-        """
-        Initialize the ActorCritic model with the given parameters.
-
-        :param input_size: int, the size of the input layer (number of input features)
-        :param hidden_size: int, the size of the hidden layers
-        :param num_actions: int, the number of possible actions
-        """
         super(ActorCritic, self).__init__()
 
         self.actor = nn.Sequential(
@@ -56,11 +46,20 @@ class ActorCritic(nn.Module):
 
 
 class A2CAgent:
-    def __init__(self, size, learning_rate=1e-3, gamma=0.99, hidden_size=128):
+    def __init__(self, size, learning_rate=1e-3, gamma=0.99, lambd=0.8, hidden_size=128, init_temperature=2.0,
+                 final_temperature=1.0, annealing_episodes=1000):
         self.hex_env = HexPosition()
         self.gamma = gamma
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+        self.lambd = lambd
+        self.eligibility_trace_actor = None
+        self.eligibility_trace_critic = None
+
+        self.init_temperature = init_temperature
+        self.final_temperature = final_temperature
+        self.annealing_episodes = annealing_episodes
 
         self.model = ActorCritic(size ** 2, hidden_size, size ** 2).to(self.device)
         self.optimizer = optim.Adam(self.model.parameters(), lr=learning_rate)
@@ -69,7 +68,11 @@ class A2CAgent:
     def _board_to_tensor(self, board):
         return torch.tensor([board], dtype=torch.float32, device=self.device).view(1, -1)
 
-    def choose_action(self, board, action_space, temperature=1.0):
+    def choose_action(self, board, action_space, episode=1000):
+        # Annealing schedule for temperature
+        temperature = max(self.final_temperature, self.init_temperature - (
+                    self.init_temperature - self.final_temperature) * episode / self.annealing_episodes)
+
         action_probs, _ = self.model(self._board_to_tensor(board))
 
         # Apply temperature scaling
@@ -86,7 +89,7 @@ class A2CAgent:
         action = distribution.sample()
         return self.hex_env.scalar_to_coordinates(valid_actions[action.item()])
 
-    def train_step(self, state, action, reward, next_state, done):
+    def train_step(self, state, action, reward, next_state, done, entropy_weight=0.03, value_loss_weight=0.7):
         state_tensor = self._board_to_tensor(state)
         next_state_tensor = self._board_to_tensor(next_state)
 
@@ -100,8 +103,28 @@ class A2CAgent:
         advantage = target_value - state_value
 
         policy_loss = -log_prob * advantage.detach()
-        value_loss = 0.5 * advantage.pow(2)
-        loss = policy_loss + value_loss
+        value_loss = value_loss_weight * advantage.pow(2)
+        entropy_loss = entropy_weight * distribution.entropy()
+        loss = policy_loss + value_loss - entropy_loss
+
+        # Update eligibility traces
+        if self.eligibility_trace_actor is None or self.eligibility_trace_critic is None:
+            self.eligibility_trace_actor = [torch.zeros_like(p, device=self.device, requires_grad=False) for p in
+                                            self.model.actor.parameters()]
+            self.eligibility_trace_critic = [torch.zeros_like(p, device=self.device, requires_grad=False) for p in
+                                             self.model.critic.parameters()]
+
+        for i, p in enumerate(self.model.actor.parameters()):
+            if p.grad is not None:
+                self.eligibility_trace_actor[i].mul_(self.gamma * self.lambd).add_(p.grad.data)
+                p.grad.data = torch.mul(policy_loss.view(*([-1] + [1] * (p.grad.dim() - 1))),
+                                        self.eligibility_trace_actor[i])
+
+        for i, p in enumerate(self.model.critic.parameters()):
+            if p.grad is not None:
+                self.eligibility_trace_critic[i].mul_(self.gamma * self.lambd).add_(p.grad.data)
+                p.grad.data = torch.mul(value_loss.view(*([-1] + [1] * (p.grad.dim() - 1))),
+                                        self.eligibility_trace_critic[i])
 
         self.optimizer.zero_grad()
         loss.backward()
@@ -118,6 +141,8 @@ class A2CAgent:
 def train_a2c_agent(agent, q_agent, episodes, reward_stage="Strong"):
     white_player = "a2c"
     black_player = "q"
+
+    wins, losses = 0, 0
 
     for episode in range(episodes):
         white_player, black_player = switch_players(episode, white_player, black_player)
@@ -137,15 +162,18 @@ def train_a2c_agent(agent, q_agent, episodes, reward_stage="Strong"):
                 next_state = None
                 if white_player == "a2c":
                     state = deepcopy(env.board)
-                    action = agent.choose_action(state, env.get_action_space())
+                    action = agent.choose_action(state, env.get_action_space(), episode)
                 else:
                     state = env.recode_black_as_white()
-                    action = agent.choose_action(state, env.get_action_space(True))
+                    action = agent.choose_action(state, env.get_action_space(True), episode)
                     action = env.recode_coordinates(action)
 
                 env.move(action)
 
-                local_reward = calc_local_reward(reward_stage, env.board, action)
+                if move_count > 17:
+                    local_reward = -0.1
+                else:
+                    local_reward = calc_local_reward(reward_stage, env.board, action)
 
             elif (white_player == "q" and env.player == 1) or \
                     (black_player == "q" and env.player == -1):
@@ -178,10 +206,22 @@ def train_a2c_agent(agent, q_agent, episodes, reward_stage="Strong"):
 
         if env.winner == 1:
             agent.train_step(state, action, 1, next_state, 1)
+            if white_player == "a2c":
+                wins += 1
+            else:
+                losses += 1
         else:
             agent.train_step(state, action, -1, next_state, 1)
+            if black_player == "a2c":
+                wins += 1
+            else:
+                losses += 1
 
         if (episode + 1) % 100 == 0:
-            print(f"Episode {episode + 1} completed | Current loss {agent.losses[-1]}")
+            win_rate = (wins / 100) * 100
+            loss_rate = (losses / 100) * 100
+            print(f"Episode {episode + 1} completed | Current loss {agent.losses[-1]} | "
+                  f"Win rate: {win_rate}% | Loss rate: {loss_rate}%")
+            wins, losses = 0, 0
 
     return agent
