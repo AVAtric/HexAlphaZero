@@ -50,6 +50,9 @@ class QAgent:
         loss = abs(current_q - next_q)
         self.losses.append(loss)
 
+    def decay_epsilon(self, decay_factor):
+        self.action_selector.decay_epsilon(decay_factor)
+
     def save(self, filename):
         torch.save(self.q_table, filename)
 

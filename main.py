@@ -1,207 +1,122 @@
-import random
 from pathlib import Path
 
-import matplotlib.pyplot as plt
-import datetime
 from copy import deepcopy
 
 from q_agent import QAgent, EpsilonGreedySelector
-from mcts import MCTS
 from hex_engine import HexPosition
-from evaluation import move_count_punishment, calculate_move_reward, calc_local_reward
 from a2c_agent import A2CAgent, train_a2c_agent
-from helper import switch_players
+from helper import train_stage, plot_losses
 
 
-def train_stage(q_agent, size, episodes, decay_factor, reward_stage):
-    env = HexPosition(size=size)
+def train_q_agent(agent, base_epsilon, decay, pre_train=True):
+    if pre_train:
+        agent = train_stage(agent, 4, 3000, decay, "Minimum")
+        plot_losses(agent.losses, "Q Agent Stage 1", True)
+        agent.losses = []
 
-    white_player = "q"
-    black_player = "random"
+        agent = train_stage(agent, 5, 3000, decay, "Minimum")
+        plot_losses(agent.losses, "Q Agent Stage 2", True)
+        agent.losses = []
 
-    for episode in range(episodes):
-        white_player, black_player = switch_players(episode, white_player, black_player)
+        agent = train_stage(agent, 6, 1000, decay, "Minimum")
+        plot_losses(agent.losses, "Q Agent Stage 3", True)
+        agent.losses = []
 
-        env.reset()
-        q_action = None
-        local_reward = 0
-        move_count = 0
+        agent.action_selector.epsilon = base_epsilon
+        agent = train_stage(agent, 6, 1000, decay, "Beginner")
+        plot_losses(agent.losses, "Q Agent Stage 4", True)
+        agent.losses = []
 
-        while env.winner == 0:
-            move_count += 1
-            if (white_player == "q" and env.player == 1) or \
-                    (black_player == "q" and env.player == -1):
+        agent.action_selector.epsilon = base_epsilon
+        agent = train_stage(agent, 6, 1000, decay, "Average")
+        plot_losses(agent.losses, "Q Agent Stage 5", True)
+        agent.losses = []
 
-                valid_actions = get_valid_actions(env)
-                q_action = q_agent.choose_action(valid_actions)
-                if env.player == -1:
-                    q_action = env.recode_coordinates(q_action)
+    agent.action_selector.epsilon = base_epsilon
+    average = train_stage(deepcopy(agent), 7, 1000, decay, "Average")
+    plot_losses(average.losses, "Q Agent Stage Average", True)
+    average.losses = []
 
-                env.move(q_action)
+    average.action_selector.epsilon = base_epsilon
+    good = train_stage(deepcopy(average), 7, 1000, decay, "Good")
+    plot_losses(good.losses, "Q Agent Stage Good", True)
+    good.losses = []
 
-                local_reward = calc_local_reward(reward_stage, env.board, q_action, move_count)
-            elif (white_player == "random" and env.player == 1) or \
-                 (black_player == "random" and env.player == -1):
-                env.move(random.choice(env.get_action_space()))
+    good.action_selector.epsilon = base_epsilon
+    strong = train_stage(deepcopy(good), 7, 1000, decay, "Strong")
+    plot_losses(strong.losses, "Q Agent Stage Strong", True)
+    strong.losses = []
 
-                if q_action is not None and local_reward != 0:
-                    q_agent.update(q_action, local_reward, env.get_action_space())
-
-        if ("q" == white_player and env.winner == 1) or \
-                ("q" == black_player and env.winner == -1):
-            reward = 1
-        else:
-            reward = -1
-
-        q_agent.update(q_action, reward, env.get_action_space())
-        q_agent.action_selector.decay_epsilon(decay_factor)
-
-        if (episode + 1) % 100 == 0:
-            print(f"Episode {episode + 1} completed")
-
-    return q_agent
+    return average, good, strong
 
 
-def train_q_agent(q_agent, episodes, decay_factor):
+def pre_train_a2c(agent, size):
+    agent = train_stage(agent, size, 1000, 0, "Minimum", "a2c")
+    plot_losses(agent.losses, "A2C Agent pre-train Minimum", True)
+    agent.losses = []
+
+    agent = train_stage(agent, size, 1000, 0, "Beginner", "a2c")
+    plot_losses(agent.losses, "A2C Agent pre-train Beginner", True)
+    agent.losses = []
+
+    agent = train_stage(agent, size, 1000, 0, "Average", "a2c")
+    plot_losses(agent.losses, "A2C Agent pre-train Average", True)
+    agent.losses = []
+
+    agent = train_stage(agent, size, 1000, 0, "Good", "a2c")
+    plot_losses(agent.losses, "A2C Agent pre-train Good", True)
+    agent.losses = []
+
+    agent = train_stage(agent, size, 1000, 0, "Strong", "a2c")
+    plot_losses(agent.losses, "A2C Agent pre-train Strong", True)
+    agent.losses = []
+
+    return agent
+
+
+def main_train_a2c(agent, average, good, strong):
+    # decay_rate = 0.995
+
+    agent = train_a2c_agent(agent, average, 1000, "Beginner",)
+    plot_losses(agent.losses, "A2C Agent Beginner", True)
+    agent.losses = []
+
+    agent = train_a2c_agent(agent, good, 1000, "Average")
+    plot_losses(agent.losses, "A2C Agent Average", True)
+    agent.losses = []
+
+    agent = train_a2c_agent(agent, strong, 1000, "Good")
+    plot_losses(agent.losses, "A2C Agent Good", True)
+    agent.losses = []
+
+    agent = train_a2c_agent(agent, strong, 1000, "Strong")
+    plot_losses(agent.losses, "A2C Agent Strong", True)
+    agent.losses = []
+
+    return agent
+
+
+def test_agents(q, a2c):
     env = HexPosition()
-    opponent = deepcopy(q_agent)
 
-    white_player = "mcts"
-    black_player = "q"
-
-    for episode in range(episodes):
-        white_player, black_player = switch_players(episode, white_player, black_player)
-
-        env.reset()
-        q_action = None
-        local_reward = 0
-        moves_count = 0
-
-        while env.winner == 0:
-            moves_count += 1
-            # QAgent's turn
-            if (white_player == "q" and env.player == 1) or \
-                    (black_player == "q" and env.player == -1):
-
-                valid_actions = get_valid_actions(env)
-
-                q_action = q_agent.choose_action(valid_actions)
-
-                if env.player == -1:
-                    q_action = env.recode_coordinates(q_action)
-
-                env.move(q_action)
-
-                local_reward = calculate_move_reward(env, q_action, local_reward)
-
-            # Opponent's turn
-            elif (white_player == "mcts" and env.player == 1) or \
-                    (black_player == "mcts" and env.player == -1):
-
-                if env.player == -1:
-                    valid_actions = [env.recode_coordinates(i) for i in env.get_action_space()]
-                else:
-                    valid_actions = env.get_action_space()
-
-                action = opponent.choose_action(valid_actions)
-
-                if env.player == -1:
-                    action = env.recode_coordinates(action)
-
-                env.move(action)
-                local_reward = move_count_punishment(moves_count, 25, local_reward)
-
-                if q_action is not None and local_reward != 0:
-                    q_agent.update(q_action, local_reward, env.get_action_space())
-
-        if ("q" == white_player and env.winner == 1) or \
-                ("q" == black_player and env.winner == -1):
-            reward = 1
+    def q_agent_func(_, values):
+        if len(values) % 2 == 0:
+            return env.recode_coordinates(q.choose_action([env.recode_coordinates(i) for i in values]))
         else:
-            reward = -1
+            return q.choose_action(values)
 
-        q_agent.update(q_action, reward, env.get_action_space())
-
-        if (episode + 1) % 10 == 0:
-            q_agent.action_selector.decay_epsilon(decay_factor)
-
-        if (episode + 1) % 100 == 0:
-            print(f"Episode {episode + 1} completed")
-
-        # if (episode + 1) % 200 == 0:
-        #    opponent = deepcopy(q_agent)
-
-    return q_agent
-
-
-def test_q_agent(q_agent, games):
-    env = HexPosition()
-    wins = 0
-    mcts = MCTS(env, n_simulations=10, exploration_weight=0.1,  max_iterations=100)
-
-    def agent(_, values):
-        return q_agent.choose_action(values)
-
-    white_player = "mcts"
-    black_player = "q"
-
-    for game in range(games):
-        q_win = False
-        white_player, black_player = switch_players(game, white_player, black_player)
-
-        env.reset()
-        mcts.update_root(env)
-
-        while env.winner == 0:
-            if (white_player == "q" and env.player == 1) or \
-                    (black_player == "q" and env.player == -1):
-                valid_actions = get_valid_actions(env)
-
-                action = q_agent.choose_action(valid_actions)
-
-                if env.player == -1:
-                    action = env.recode_coordinates(action)
-
-                env.move(action)
-
-            # Opponent's turn
-            elif (white_player == "mcts" and env.player == 1) or \
-                    (black_player == "mcts" and env.player == -1):
-                env.move(mcts.run(timeout=0.2, agent=agent))
-
-        if (white_player == "q" and env.winner == 1) or \
-                (black_player == "q" and env.winner == -1):
-            q_win = True
-            wins += 1
-
-        if q_win:
-            if env.winner == 1:
-                print("Q won as white!")
-            else:
-                print("Q won as black!")
+    def a2c_agent_func(state, values):
+        if len(values) % 2 == 0:
+            env.board = state
+            return env.recode_coordinates(a2c.choose_action(env.recode_black_as_white(),
+                                                            env.get_action_space(True)))
         else:
-            print("Q failed!")
+            return a2c.choose_action(state, values)
 
-    win_rate = wins / games
-    print(f"Win rate: {win_rate * 100}%")
-
-
-def get_valid_actions(env):
-    if env.player == -1:
-        return [env.recode_coordinates(i) for i in env.get_action_space()]
-    else:
-        return env.get_action_space()
-
-
-def plot_losses(losses, name, plot_statistics):
-    plt.plot(losses)
-    plt.title(f"Loss over time ({name.replace('_', ' ')})")
-    plt.xlabel('Steps')
-    plt.ylabel('Loss')
-    if plot_statistics:
-        plt.show()
-    else:
-        plt.savefig(f"plots/{name}_{datetime.datetime.now().strftime('%Y%m%d%H%M')}.png")
+    env.human_vs_machine(human_player=1, machine=q_agent_func)
+    env.human_vs_machine(human_player=-1, machine=q_agent_func)
+    env.human_vs_machine(human_player=1, machine=a2c_agent_func)
+    env.human_vs_machine(human_player=-1, machine=a2c_agent_func)
 
 
 if __name__ == '__main__':
@@ -210,64 +125,32 @@ if __name__ == '__main__':
     gamma = 0.99
     epsilon = 0.9
     decay_factor = 0.999
-    episodes = 10000
-    test_games = 10
     hidden_size = 128
+    episodes = 1000
 
     q_agent_file = Path("q_agent.pt")
+    a2c_agent_actor_file = Path("actor-a2c_agent.pt")
+    a2c_agent_critic_file = Path("critic-a2c_agent.pt")
 
-    q_agent = QAgent(board_size=board_size, lr=learning_rate, gamma=gamma, selector=EpsilonGreedySelector(epsilon))
+    q_agent = QAgent(board_size, learning_rate, gamma, EpsilonGreedySelector(epsilon))
+    a2c_agent = A2CAgent(board_size, learning_rate, gamma, hidden_size)
 
     if q_agent_file.is_file():
         print(f"Q-Agent model loading...")
         q_agent.load(q_agent_file)
 
-    a2c_agent = A2CAgent(board_size, learning_rate, gamma, hidden_size)
-    train_a2c_agent(a2c_agent, q_agent, 1000)
-    plot_losses(a2c_agent.losses, "A2C Agent", True)
+    if a2c_agent_actor_file.is_file() and a2c_agent_critic_file.is_file():
+        print(f"A2C Agent model loading...")
+        a2c_agent.load(a2c_agent_actor_file, a2c_agent_critic_file)
 
-    def test_agent(state, values):
-        return a2c_agent.choose_action(state, values)
+    q_average, q_good, q_strong = train_q_agent(q_agent, epsilon, decay_factor, False)
 
-    env = HexPosition()
-    env.human_vs_machine(human_player=-1, machine=test_agent)
+    a2c_agent = pre_train_a2c(a2c_agent, board_size)
 
-    exit(0)
+    a2c_agent = main_train_a2c(a2c_agent, q_average, q_good, q_strong)
 
-    q_agent = train_stage(q_agent, 4, 5000, decay_factor, "Beginner")
-    plot_losses(q_agent.losses, "Q Agent Stage 1", True)
+    print(f"Saving agents...")
+    q_strong.save(q_agent_file)
+    a2c_agent.save(a2c_agent_actor_file, a2c_agent_critic_file)
 
-    q_agent.action_selector.epsilon = epsilon
-    q_agent = train_stage(q_agent, 5, 8000, decay_factor, "Beginner")
-    plot_losses(q_agent.losses, "Q Agent Stage 2", True)
-
-    q_agent.action_selector.epsilon = epsilon
-    q_agent = train_stage(q_agent, 6, 1400, decay_factor, "Average")
-    plot_losses(q_agent.losses, "Q Agent Stage 3", True)
-
-    q_agent.action_selector.epsilon = epsilon
-    q_agent = train_stage(q_agent, 7, 6500, decay_factor, "Good")
-    plot_losses(q_agent.losses, "Q Agent Stage 4", True)
-
-    q_agent.action_selector.epsilon = epsilon
-    q_agent = train_stage(q_agent, 7, 10000, decay_factor, "Strong")
-    plot_losses(q_agent.losses, "Q Agent Stage 5", True)
-
-    # q_agent.action_selector.epsilon = epsilon
-    # q_agent = train_q_agent(q_agent, 600, decay_factor)
-    # plot_losses(q_agent.losses, "Q Agent Final", True)
-
-    test_q_agent(q_agent, test_games)
-
-    print(f"Saving agent...")
-    q_agent.save(q_agent_file)
-
-    env = HexPosition()
-
-    def agent(_, values):
-        if len(values) % 2 == 0:
-            return env.recode_coordinates(q_agent.choose_action([env.recode_coordinates(i) for i in values]))
-        else:
-            return q_agent.choose_action(values)
-
-    env.human_vs_machine(human_player=1, machine=agent)
+    test_agents(q_agent, a2c_agent)
