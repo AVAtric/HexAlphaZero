@@ -13,7 +13,7 @@ from q_agent import QAgent, EpsilonGreedySelector
 from hex_engine import HexPosition
 from a2c_agent import A2CAgent, train_a2c_agent
 from helper import train_stage, plot_losses, read_config, \
-    get_replays, preprocess_data, train_hex_model, select_database
+    get_replays, train_hex_model, select_database
 from mcts import HexModel
 
 
@@ -123,14 +123,6 @@ def main_train_a2c(agent, average, good, strong):
     return agent
 
 
-def pre_train_mcts(size, train_data, val_data):
-    # train_data = preprocess_data(get_replays(train_gameplays_db))
-    # val_data = preprocess_data(get_replays(val_gameplays_db))
-    model = HexModel(size)
-
-    return train_hex_model(model, train_data, val_data)
-
-
 def test_agents(q, a2c):
     env = HexPosition()
 
@@ -166,7 +158,7 @@ def softmax(x):
     return e_x / x_sum
 
 
-def analyze_data(replays):
+def prepare_data(replays):
     env = HexPosition()
     boards = {}
     policies = {}
@@ -202,6 +194,15 @@ def analyze_data(replays):
             policies[hashable_gameplay] = policy
             values[hashable_gameplay] = 1
 
+    for gameplay, policy in policies.items():
+        negative_values_count = np.sum(policy < 0)  # Count negative values in policy
+        positive_values_count = np.sum(policy > 0)  # Count positive values in policy
+
+        if np.sum(policy) < 0 and negative_values_count > positive_values_count:
+            # If the sum of policy values is negative and there are more negative than positive values
+            policies[gameplay] = -policies[gameplay]  # Invert the policy probabilities
+            values[gameplay] = -1  # Assign a value of -1 to the losing state
+
     boards = torch.tensor(np.stack(list(boards.values())), dtype=torch.float32)
     policies = torch.tensor(np.stack([softmax(v) for v in policies.values()]), dtype=torch.float32)
     values = torch.tensor(np.stack(list(values.values())).reshape(-1, 1), dtype=torch.float32)
@@ -231,8 +232,9 @@ if __name__ == '__main__':
     a2c_agent_actor_file = Path("actor-a2c_agent.pt")
     a2c_agent_critic_file = Path("critic-a2c_agent.pt")
 
-    mcts_agent = pre_train_mcts(board_size, analyze_data(get_replays(select_database(conf))),
-                                analyze_data(get_replays(select_database(conf, False))))
+    model = HexModel(board_size)
+    mcts_model = train_hex_model(model, prepare_data(get_replays(select_database(conf))),
+                                 prepare_data(get_replays(select_database(conf, False))))
 
     # mcts_agent = pre_train_mcts(board_size, select_database(conf), select_database(conf, False))
     q_agent = QAgent(board_size, 3e-4, 0.98, EpsilonGreedySelector(epsilon))

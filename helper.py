@@ -4,7 +4,6 @@ import configparser
 from random import choice
 from copy import deepcopy
 
-import numpy as np
 import matplotlib.pyplot as plt
 
 import torch
@@ -189,49 +188,8 @@ def get_replays(gameplays_db):
     return list(replays)
 
 
-def preprocess_data(replays):
-    boards = []
-    policies = []
-    values = []
-
-    for replay in replays:
-        gameplay = replay['gameplay']
-        moves = replay['moves']
-        winner = replay['winner']
-
-        hex_position = HexPosition(size=len(gameplay[0]))
-
-        for idx, move in enumerate(moves):
-            if idx % 2 != 0:
-                hex_position.board = gameplay[idx]
-                board = np.array(hex_position.recode_black_as_white(), dtype=np.float32)
-                move = hex_position.recode_coordinates(move)
-            else:
-                board = np.array(gameplay[idx], dtype=np.float32)
-
-            policy = hex_position.coordinate_to_scalar(move)
-            action = np.zeros(hex_position.size * hex_position.size, dtype=np.float32)
-
-            if idx % 2 != 0 and winner == -1:
-                action[policy] = 1
-            if idx % 2 == 0 and winner == 1:
-                action[policy] = 1
-            else:
-                action[policy] = -1
-
-            boards.append(board)
-            policies.append(action)
-            values.append(action[policy])
-
-    boards = torch.tensor(np.stack(boards), dtype=torch.float32)
-    policies = torch.tensor(np.stack(policies), dtype=torch.float32)
-    values = torch.tensor(values).unsqueeze(1)
-
-    return boards, policies, values
-
-
-def train_hex_model(model, train_data, val_data, epochs=100, batch_size=32, learning_rate=1e-3, weight_decay=1e-4,
-                    patience=50, lr_reduction_factor=0.5):
+def train_hex_model(model, train_data, val_data, epochs=100, batch_size=32, learning_rate=1e-4, weight_decay=1e-4,
+                    patience=35, lr_reduction_factor=0.5):
     boards_train, policies_train, values_train = train_data
     boards_val, policies_val, values_val = val_data
 
@@ -306,4 +264,3 @@ def train_hex_model(model, train_data, val_data, epochs=100, batch_size=32, lear
         print(f"Epoch {epoch + 1}/{epochs} - Train Loss: {train_loss:.6f}, Val Loss: {val_loss:.6f}")
 
     return model
-
