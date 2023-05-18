@@ -1,5 +1,6 @@
 import datetime
 import configparser
+
 from random import choice
 from copy import deepcopy
 
@@ -9,6 +10,8 @@ import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 import torch.utils.data
+
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 
 from pymongo.mongo_client import MongoClient
 from pymongo.server_api import ServerApi
@@ -118,8 +121,8 @@ def train_stage(agent, size, episodes, decay_factor, reward_stage, agent_type="q
             agent.train_step(state, action, reward, next_state, 1)
 
         if (episode + 1) % 100 == 0:
-            win_rate = (wins / 100) * 100
-            loss_rate = (losses / 100) * 100
+            win_rate = (wins / (episode + 1)) * 100
+            loss_rate = (losses / (episode + 1)) * 100
             print(f"Episode {episode + 1} completed | Current loss {agent.losses[-1]} | "
                   f"Win rate: {win_rate}% | Loss rate: {loss_rate}%")
             wins, losses = 0, 0
@@ -137,8 +140,11 @@ def plot_losses(losses, name, plot_statistics):
         plt.savefig(f"{name.replace(' ', '_')}_{datetime.datetime.now().strftime('%Y%m%d%H%M')}.png")
 
 
-def db_connect(conf):
-    uri = f"mongodb+srv://{conf['username']}:{conf['password']}@{conf['host']}/?retryWrites=true&w=majority"
+def db_connect(conf, train=True):
+    if train:
+        uri = f"mongodb+srv://{conf['username']}:{conf['password']}@{conf['train_host']}/?retryWrites=true&w=majority"
+    else:
+        uri = f"mongodb+srv://{conf['username']}:{conf['password']}@{conf['val_host']}/?retryWrites=true&w=majority"
 
     # Create a new client and connect to the server
     client = MongoClient(uri, server_api=ServerApi('1'))
@@ -146,12 +152,19 @@ def db_connect(conf):
     # Send a ping to confirm a successful connection
     try:
         client.admin.command('ping')
-        print(f"Pinged your deployment. You successfully connected to MongoDB!")
+        deployment = "training" if train else "validate"
+        print(f"Pinged your {deployment} deployment.")
     except Exception as e:
         print(e)
         exit(1)
 
     return client
+
+
+def select_database(conf, train=True):
+    client = db_connect(conf, train)
+    db = client['gameplay_db']
+    return db['gameplays']
 
 
 def read_config():
@@ -189,17 +202,26 @@ def preprocess_data(replays):
         hex_position = HexPosition(size=len(gameplay[0]))
 
         for idx, move in enumerate(moves):
-            board = np.array(gameplay[idx + 1], dtype=np.float32).flatten()
-            action = hex_position.coordinate_to_scalar(move)
-            policy = np.zeros(hex_position.size * hex_position.size, dtype=np.float32)
-            policy[action] = 1.0
-            value = winner * hex_position.player
+            if idx % 2 != 0:
+                hex_position.board = gameplay[idx]
+                board = np.array(hex_position.recode_black_as_white(), dtype=np.float32)
+                move = hex_position.recode_coordinates(move)
+            else:
+                board = np.array(gameplay[idx], dtype=np.float32)
+
+            policy = hex_position.coordinate_to_scalar(move)
+            action = np.zeros(hex_position.size * hex_position.size, dtype=np.float32)
+
+            if idx % 2 != 0 and winner == -1:
+                action[policy] = 1
+            if idx % 2 == 0 and winner == 1:
+                action[policy] = 1
+            else:
+                action[policy] = -1
 
             boards.append(board)
-            policies.append(policy)
-            values.append(value)
-
-            hex_position.move(move)
+            policies.append(action)
+            values.append(action[policy])
 
     boards = torch.tensor(np.stack(boards), dtype=torch.float32)
     policies = torch.tensor(np.stack(policies), dtype=torch.float32)
@@ -208,23 +230,34 @@ def preprocess_data(replays):
     return boards, policies, values
 
 
-def train_hex_model(model, data, epochs=100, batch_size=32, learning_rate=1e-3):
-    boards, policies, values = data
+def train_hex_model(model, train_data, val_data, epochs=100, batch_size=32, learning_rate=1e-3, weight_decay=1e-4,
+                    patience=50, lr_reduction_factor=0.5):
+    boards_train, policies_train, values_train = train_data
+    boards_val, policies_val, values_val = val_data
 
-    # Convert values tensor to float32
-    values = values.clone().detach().to(torch.float32)
+    # Convert values tensors to float32
+    values_train = values_train.clone().detach()
+    values_val = values_val.clone().detach()
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
-    policy_loss_fn = nn.BCEWithLogitsLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    scheduler = ReduceLROnPlateau(optimizer, 'min', patience=5, factor=lr_reduction_factor, verbose=True)
+
+    policy_loss_fn = nn.CrossEntropyLoss()
     value_loss_fn = nn.MSELoss()
 
-    dataset = torch.utils.data.TensorDataset(boards, policies, values)
-    data_loader = torch.utils.data.DataLoader(dataset, batch_size=batch_size, shuffle=True)
+    train_dataset = torch.utils.data.TensorDataset(boards_train, policies_train, values_train)
+    train_data_loader = torch.utils.data.DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
 
-    loss = None
+    val_dataset = torch.utils.data.TensorDataset(boards_val, policies_val, values_val)
+    val_data_loader = torch.utils.data.DataLoader(val_dataset, batch_size=batch_size, shuffle=True)
+
+    best_val_loss = float('inf')
+    epochs_since_best = 0
 
     for epoch in range(epochs):
-        for batch in data_loader:
+        model.train()
+        train_loss = 0
+        for batch in train_data_loader:
             board, policy_target, value_target = batch
             optimizer.zero_grad()
 
@@ -237,5 +270,40 @@ def train_hex_model(model, data, epochs=100, batch_size=32, learning_rate=1e-3):
             loss.backward()
             optimizer.step()
 
-        if loss is not None:
-            print(f"Epoch {epoch + 1}/{epochs} - Loss: {loss.item()}")
+            train_loss += loss.item()
+
+        train_loss /= len(train_data_loader)
+
+        model.eval()
+        val_loss = 0
+        with torch.no_grad():
+            for val_batch in val_data_loader:
+                val_board, val_policy_target, val_value_target = val_batch
+                val_policy_pred, val_value_pred = model(val_board)
+                val_policy_loss = policy_loss_fn(val_policy_pred, val_policy_target)
+                val_value_loss = value_loss_fn(val_value_pred, val_value_target)
+                val_loss += val_policy_loss.item() + val_value_loss.item()
+
+        scheduler.step(val_loss)
+
+        # Early stopping
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            epochs_since_best = 0
+        else:
+            epochs_since_best += 1
+            if epochs_since_best >= patience:
+                print(f"Early stopping at epoch {epoch + 1}")
+                break
+
+        val_loss /= len(val_data_loader)
+
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            # Save the model with the best validation loss
+            torch.save(model.state_dict(), 'best_model.pt')
+
+        print(f"Epoch {epoch + 1}/{epochs} - Train Loss: {train_loss:.6f}, Val Loss: {val_loss:.6f}")
+
+    return model
+

@@ -4,6 +4,13 @@ from hex_engine import HexPosition
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+
+
+def add_dirichlet_noise(prior_probs, legal_actions, alpha=0.03):
+    noise = np.random.dirichlet([alpha] * len(legal_actions))
+    prior_probs[legal_actions] = 0.75 * prior_probs[legal_actions] + 0.25 * noise
+    return prior_probs
 
 
 class MCTSNode:
@@ -13,44 +20,62 @@ class MCTSNode:
         self.children = {}
         self.visit_count = 0
         self.total_reward = 0
+        self.move_reward = 0
         self.action = action
         self.prior = 0
 
 
 class HexModel(nn.Module):
-    def __init__(self, board_size, hidden_size=256):
+    def __init__(self, board_size, num_channels=64):
         super(HexModel, self).__init__()
         self.board_size = board_size
         self.input_size = board_size * board_size
-        self.hidden_size = hidden_size
 
-        self.policy_net = nn.Sequential(
-            nn.Linear(self.input_size, self.hidden_size),
-            nn.ReLU(),
-            nn.Linear(self.hidden_size, self.hidden_size),
-            nn.ReLU(),
-            nn.Linear(self.hidden_size, self.input_size),
-            nn.Softmax(dim=-1),
+        self.conv1 = nn.Conv2d(1, num_channels, kernel_size=3, padding=1)
+        self.conv2 = nn.Conv2d(num_channels, num_channels, kernel_size=3, padding=1)
+        self.conv3 = nn.Conv2d(num_channels, num_channels, kernel_size=3, padding=1)
+
+        self.policy_head = nn.Sequential(
+            nn.Conv2d(num_channels, 1, kernel_size=1),
+            nn.Flatten(),
+            nn.Linear(self.input_size, self.input_size),
+            nn.LogSoftmax(dim=-1),
         )
 
-        self.value_net = nn.Sequential(
-            nn.Linear(self.input_size, self.hidden_size),
+        self.value_head = nn.Sequential(
+            nn.Conv2d(num_channels, 1, kernel_size=1),
+            nn.Flatten(),
+            nn.Linear(self.input_size, num_channels),
             nn.ReLU(),
-            nn.Linear(self.hidden_size, self.hidden_size),
-            nn.ReLU(),
-            nn.Linear(self.hidden_size, 1),
+            nn.Linear(num_channels, 1),
             nn.Tanh(),
         )
 
     def forward(self, board):
-        policy = self.policy_net(board)
-        value = self.value_net(board)
+        x = board.view(-1, 1, self.board_size, self.board_size)
+        x = F.relu(self.conv1(x))
+        x = F.relu(self.conv2(x))
+        x = F.relu(self.conv3(x))
+
+        policy = self.policy_head(x)
+        value = self.value_head(x)
+
         return policy, value
 
-    def predict(self, hex_position):
-        board_tensor = torch.tensor(hex_position.board, dtype=torch.float32).flatten().unsqueeze(0)
+    def predict(self, board, valid_actions):
+        board_tensor = torch.tensor(board, dtype=torch.float32).unsqueeze(0)
         policy, value = self(board_tensor)
-        return policy.squeeze().detach().numpy(), value.item()
+        policy_np = policy.squeeze().detach().numpy()
+
+        # Set non-valid move probabilities to 0
+        for i in range(len(policy_np)):
+            if i not in valid_actions:
+                policy_np[i] = 0
+
+        # Normalize the probabilities of valid moves
+        policy_np /= policy_np.sum()
+
+        return policy_np, value.item()
 
 
 class MCTS:
@@ -85,17 +110,24 @@ class MCTS:
             return -state.reward(), None
 
         legal_actions = state.legal_actions()
-        policy_logits, value = self.model.predict(state)
-        policy = torch.softmax(policy_logits, dim=-1).detach().cpu().numpy()
+        with torch.no_grad():
+            policy_logits, value = self.model(
+                torch.tensor(state.board, dtype=torch.float32).unsqueeze(0).to(self.device))
 
-        for action in legal_actions:
-            action_index = state.action_to_index(action)
+        legal_action_indices = [state.action_to_index(action) for action in legal_actions]
+        policy = F.softmax(policy_logits[:, legal_action_indices], dim=-1).squeeze().cpu().numpy()
+
+        # Add Dirichlet noise to the root node's prior probabilities
+        if node.parent is None:
+            policy = add_dirichlet_noise(policy, legal_actions)
+
+        for idx, action in enumerate(legal_actions):
             child = MCTSNode(state.clone().play(action), parent=node)
             child.action = action
-            child.prior = policy[action_index]
+            child.prior = policy[idx]
             node.children.append(child)
 
-        return value, state
+        return value.item(), state
 
     def _backpropagate(self, node, reward):
         while node:
@@ -116,8 +148,9 @@ class MCTS:
 
 
 class HexMCTSWrapper:
-    def __init__(self, hex_position):
+    def __init__(self, hex_position, q_agent):
         self.hex_position = hex_position
+        self.q_agent = q_agent
 
     def is_terminal(self):
         return self.hex_position.winner != 0
@@ -127,6 +160,16 @@ class HexMCTSWrapper:
 
     def play(self, action):
         self.hex_position.move(action)
+        if self.hex_position.winner != 0:
+            return self
+
+        if self.hex_position.player == -1:
+            self.hex_position.move(
+                self.hex_position.recode_coordinates(
+                    self.q_agent.choose_action(self.hex_position.get_action_space(True))))
+        else:
+            self.hex_position.move(self.q_agent.choose_action(self.hex_position.get_action_space()))
+
         return self
 
     def clone(self):
@@ -135,7 +178,7 @@ class HexMCTSWrapper:
         cloned_position.player = self.hex_position.player
         cloned_position.winner = self.hex_position.winner
         cloned_position.history = deepcopy(self.hex_position.history)
-        return HexMCTSWrapper(cloned_position)
+        return HexMCTSWrapper(cloned_position, self.q_agent)
 
     def action_to_index(self, action):
         return self.hex_position.coordinate_to_scalar(action)
@@ -148,14 +191,15 @@ class HexMCTSWrapper:
 
 
 class HexMCTSAgent:
-    def __init__(self, model, num_simulations=800, exploration_constant=1.0, device="cpu"):
+    def __init__(self, model, q_agent, num_simulations=800, exploration_constant=1.0, device="cpu"):
         self.model = model
+        self.q_agent = q_agent
         self.num_simulations = num_simulations
         self.exploration_constant = exploration_constant
         self.device = device
 
     def choose_action(self, hex_position):
         mcts = MCTS(self.model, self.num_simulations, self.exploration_constant, self.device)
-        root_state = HexMCTSWrapper(hex_position)
+        root_state = HexMCTSWrapper(hex_position, self.q_agent)
         best_child = mcts.search(root_state)
         return best_child.action

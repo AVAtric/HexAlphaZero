@@ -2,12 +2,39 @@ from pathlib import Path
 
 from copy import deepcopy
 
+import datetime
+
+import numpy as np
+import pickle
+
+import torch
+
 from q_agent import QAgent, EpsilonGreedySelector
 from hex_engine import HexPosition
 from a2c_agent import A2CAgent, train_a2c_agent
-from helper import train_stage, plot_losses, read_config, db_connect, \
-    get_replays, preprocess_data, train_hex_model
+from helper import train_stage, plot_losses, read_config, \
+    get_replays, preprocess_data, train_hex_model, select_database
 from mcts import HexModel
+
+
+def write_plays(name, plays):
+    with open(f'{name}_{datetime.datetime.now().strftime("%Y%m%d%H%M")}.pkl', 'wb') as f:
+        pickle.dump(plays, f)
+
+
+def load_plays(name):
+    with open(name, 'rb') as f:
+        return pickle.load(f)
+
+
+def load_all_plays(path):
+    unique_plays = {}
+    for file in path:
+        for gameplay, moves, winner in load_plays(file):
+            hashable_gameplay = pickle.dumps((deepcopy(gameplay), deepcopy(moves), winner))
+            unique_plays[hashable_gameplay] = (deepcopy(gameplay), deepcopy(moves), winner)
+
+    return unique_plays
 
 
 def train_q_agent(agent, base_epsilon, decay, pre_train=True):
@@ -96,6 +123,14 @@ def main_train_a2c(agent, average, good, strong):
     return agent
 
 
+def pre_train_mcts(size, train_data, val_data):
+    # train_data = preprocess_data(get_replays(train_gameplays_db))
+    # val_data = preprocess_data(get_replays(val_gameplays_db))
+    model = HexModel(size)
+
+    return train_hex_model(model, train_data, val_data)
+
+
 def test_agents(q, a2c):
     env = HexPosition()
 
@@ -119,35 +154,87 @@ def test_agents(q, a2c):
     env.human_vs_machine(human_player=-1, machine=a2c_agent_func)
 
 
+def softmax(x):
+    e_x = np.exp(x - np.max(x))
+    e_x *= (x != 0)
+
+    x_sum = e_x.sum()
+
+    if x_sum == 0:
+        x_sum = 1.0
+
+    return e_x / x_sum
+
+
+def analyze_data(replays):
+    env = HexPosition()
+    boards = {}
+    policies = {}
+    values = {}
+
+    for replay in replays:
+        gameplay = replay['gameplay']
+        moves = replay['moves']
+        winner = replay['winner']
+
+        for idx, move in enumerate(moves):
+            if idx % 2 != 0:
+                env.board = gameplay[idx]
+                gameplay[idx] = env.recode_black_as_white()
+                move = env.recode_coordinates(move)
+
+            hashable_gameplay = pickle.dumps(gameplay[idx])
+            if hashable_gameplay not in boards:
+                boards[hashable_gameplay] = np.array(gameplay[idx], dtype=np.float32)
+
+            if hashable_gameplay not in policies:
+                policy = np.zeros(env.size ** 2)
+            else:
+                policy = policies[hashable_gameplay]
+
+            if winner == 1 and idx % 2 == 0:
+                policy[move[0] * env.size + move[1]] += 1
+            elif winner == -1 and idx % 2 != 0:
+                policy[move[0] * env.size + move[1]] += 1
+            else:
+                policy[move[0] * env.size + move[1]] += -1
+
+            policies[hashable_gameplay] = policy
+            values[hashable_gameplay] = 1
+
+    boards = torch.tensor(np.stack(list(boards.values())), dtype=torch.float32)
+    policies = torch.tensor(np.stack([softmax(v) for v in policies.values()]), dtype=torch.float32)
+    values = torch.tensor(np.stack(list(values.values())).reshape(-1, 1), dtype=torch.float32)
+
+    return boards, policies, values
+
+
 if __name__ == '__main__':
     conf = read_config()
-    client = db_connect(conf)
-
-    db = client['gameplay_db']
-
-    gameplays_db = db['gameplays']
-
-    replays = get_replays(gameplays_db)
-    data = preprocess_data(replays)
-
-    board_size = len(replays[0]['gameplay'][0])
-    model = HexModel(board_size)
-    train_hex_model(model, data)
-    exit()
 
     board_size = int(conf['size'])
-    learning_rate = 0.1
-    gamma = 0.99
-    epsilon = 0.9
-    decay_factor = 0.999
-    hidden_size = 128
-    lambd = 0.8
+    epsilon_decay = float(conf['epsilon_decay'])
+    mcts_simulations = int(conf['simulations_count'])
+    mcts_max_iterations = int(conf['max_iterations'])
+    mcts_timeout = float(conf["simulation_timeout"])
+    exploration_weight = float(conf["exploration_weight"])
+    target_update_freq = float(conf["target_update_freq"])
+    learning_rate = float(conf['learning_rate'])
+    gamma = float(conf['gamma'])
+    epsilon = float(conf['epsilon'])
+    decay_factor = float(conf['decay_factor'])
+    hidden_size = int(conf['hidden_size'])
+    lambd = float(conf['lamda'])
     episodes = 1000
 
     q_agent_file = Path("q_agent.pt")
     a2c_agent_actor_file = Path("actor-a2c_agent.pt")
     a2c_agent_critic_file = Path("critic-a2c_agent.pt")
 
+    mcts_agent = pre_train_mcts(board_size, analyze_data(get_replays(select_database(conf))),
+                                analyze_data(get_replays(select_database(conf, False))))
+
+    # mcts_agent = pre_train_mcts(board_size, select_database(conf), select_database(conf, False))
     q_agent = QAgent(board_size, 3e-4, 0.98, EpsilonGreedySelector(epsilon))
     a2c_agent = A2CAgent(board_size, learning_rate, gamma, lambd, hidden_size)
 
