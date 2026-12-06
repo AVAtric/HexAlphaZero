@@ -61,9 +61,10 @@ async function refreshCheckpoints() {
     const prev = sel.value;
     const opts = store.checkpoints.filter(c => !c.error).map(c =>
       `<option value="${esc(c.path)}" data-size="${c.board_size}">${esc(c.label)} (${c.board_size}x${c.board_size}, it ${c.iteration ?? "?"})</option>`);
-    if (sel.classList.contains("player-select")) {
-      opts.push('<option value="rollout">MCTS with random rollouts</option>', '<option value="random">Random mover</option>');
+    if (sel.classList.contains("player-select") || sel.dataset.rollout !== undefined) {
+      opts.push('<option value="rollout">MCTS with random rollouts</option>');
     }
+    if (sel.classList.contains("player-select")) opts.push('<option value="random">Random mover</option>');
     sel.innerHTML = opts.join("");
     if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
   }
@@ -73,6 +74,26 @@ function checkpointSize(path) {
   const c = store.checkpoints.find(c => c.path === path);
   return c ? c.board_size : null;
 }
+
+const clampSize = v => Math.max(3, Math.min(19, Math.round(+v) || 7));
+
+/** Make a player select usable on a `size` board: keep its network if it was trained on that size,
+ *  otherwise switch to the best network of that size, or to the rollout MCTS if there is none
+ *  (and the select offers it). Returns a note for the user when it had to switch, else null. */
+function fitAgent(sel, size) {
+  const cur = checkpointSize(sel.value);
+  if (!cur || cur === size) return null;
+  const nets = store.checkpoints.filter(c => !c.error && c.board_size === size);
+  const pick = nets.find(c => c.name === "best") || nets[0];
+  if (pick) sel.value = pick.path;
+  else if ([...sel.options].some(o => o.value === "rollout")) sel.value = "rollout";
+  else return null;
+  const label = sel.options[sel.selectedIndex].textContent;
+  return pick ? `switched to ${label}, trained on ${size}x${size}`
+    : `no network was trained on ${size}x${size}: using ${label}`;
+}
+
+const sentence = notes => notes.length ? notes.join("; ").replace(/^./, c => c.toUpperCase()) + "." : "";
 
 function runState(r) {
   let s = r.status.state;
@@ -110,7 +131,7 @@ views.overview = (() => {
         const prog = r.iterations ? Math.min(1, r.completed / r.iterations) : 0;
         return `<div class="item" data-run="${esc(r.name)}"><div style="flex:1">
           <div class="row spread"><span class="title">${esc(r.name)}</span><span class="pill ${s}">${s}${r.status.phase ? " - " + esc(r.status.phase) : ""}</span></div>
-          <div class="sub">${r.board_size}x${r.board_size} - iteration ${r.completed}/${r.iterations} - loss ${fmt(r.last["train/loss"])}
+          <div class="sub">${r.board_size}x${r.board_size} - iteration ${r.completed}/${r.iterations}${r.last["train/loss"] !== null && r.last["train/loss"] !== undefined ? " - loss " + fmt(r.last["train/loss"]) : ""}
           ${ev["eval/vs_rollout_score"] !== undefined ? " - vs rollout " + pct(ev["eval/vs_rollout_score"]) : ""} - updated ${timeAgo(r.status.updated || r.modified)}</div>
           <div class="progress" style="margin:6px 0 0"><div style="width:${100 * prog}%"></div></div></div></div>`;
       }).join("") : '<div class="empty">No runs yet. Start one on the Training page.</div>';
@@ -379,7 +400,8 @@ views.play = (() => {
     lineChart("pl-wpchart", [{ name: "P(X wins)", points: pts, color: "#e5484d" }], { yMin: 0, yMax: 1, refLines: [{ y: 0.5 }], xLabel: "move", height: 170 });
     $("pl-auto").hidden = g.mode !== "ava";
     $("pl-auto").textContent = g.paused ? "Resume" : "Pause";
-    renderInfo(a);
+    const shown = a || (g.lastSearch && g.lastSearch.ply < g.moves.length && !g.over ? g.lastSearch : null);
+    renderInfo(a || (shown && shown.data), a ? "" : shown ? `Search before move ${shown.ply + 1} (${moveName(g.moves[shown.ply], g.size)} was played):` : "");
   }
 
   function latestValueX() {
@@ -389,11 +411,11 @@ views.play = (() => {
     return g.values[Math.max(...keys)];
   }
 
-  function renderInfo(a) {
+  function renderInfo(a, caption = "") {
     const el = $("pl-info");
     if (!a || a.value === undefined || a.value === null) { el.innerHTML = '<div class="muted">No analysis for this position yet.</div>'; return; }
     const side = a.to_play === 1 ? "X" : "O";
-    el.innerHTML = `<div><span class="big">${(50 * (a.value + 1)).toFixed(1)}%</span> <span class="muted">win probability for ${side} (${a.simulations || 0} simulations, ${fmt(a.seconds || 0)} s)</span></div>
+    el.innerHTML = `${caption ? `<div class="muted">${esc(caption)}</div>` : ""}<div><span class="big">${(50 * (a.value + 1)).toFixed(1)}%</span> <span class="muted">win probability for ${side} (${a.simulations || 0} simulations, ${fmt(a.seconds || 0)} s)</span></div>
       ${a.top ? `<table><tr><th>Move</th><th class="num">Visits</th><th class="num">Prior</th><th class="num">Win %</th></tr>${a.top.slice(0, 6).map(t =>
         `<tr><td>${moveName(t.move, g.size)}</td><td class="num">${pct(t.share)}</td><td class="num">${pct(t.prior)}</td><td class="num">${t.q === null ? "-" : (50 * (t.q + 1)).toFixed(1)}</td></tr>`).join("")}</table>` : ""}
       ${a.pv && a.pv.length ? `<div class="muted" style="margin-top:6px">Expected line: ${a.pv.map(m => moveName(m, g.size)).join(" ")}</div>` : ""}`;
@@ -403,7 +425,7 @@ views.play = (() => {
     const token = g.token, ply = g.moves.length;
     const data = await api.post("/api/analyse", { player, size: g.size, moves: g.moves, simulations: sims });
     if (token !== g.token || ply !== g.moves.length) return null;  // stale
-    g.analysis = { ply, data };
+    g.analysis = g.lastSearch = { ply, data };
     if (data.value !== null && data.value !== undefined) g.values[ply] = data.value * data.to_play;
     return data;
   }
@@ -433,18 +455,23 @@ views.play = (() => {
 
   function newGame() {
     g.token++;
+    // The board size is the user's choice; networks only play the size they were trained on.
+    g.size = clampSize($("pl-size").value);
+    $("pl-size").value = g.size;
+    g.moves = []; g.values = {}; g.analysis = null; g.lastSearch = null; g.over = false; g.paused = false;
+    if (board.size !== g.size) board.setSize(g.size);
+    syncSettings();
+    afterMove();
+  }
+
+  /** Apply mode, agents and simulations to the current game (they can change mid-game). */
+  function syncSettings() {
     g.mode = $("pl-mode").value;
+    const selects = g.mode === "ava" ? [$("pl-agent-a"), $("pl-agent-b")] : [$("pl-agent-a")];
+    const switched = selects.map(sel => fitAgent(sel, g.size)).filter(Boolean);
     g.agents = [$("pl-agent-a").value, $("pl-agent-b").value];
     g.sims = Math.max(0, +$("pl-sims").value || 0);
-    const sizes = (g.mode === "hvh" || g.mode === "ava" ? g.agents : [g.agents[0]]).map(checkpointSize).filter(Boolean);
-    if (g.mode === "hvh" && !$("pl-heat").checked) sizes.length = 0;
-    if (sizes.length) $("pl-size").value = sizes[0];
-    g.size = Math.max(3, Math.min(19, +$("pl-size").value || 7));
-    if (sizes.length > 1 && sizes[0] !== sizes[1]) { setMsg("pl-msg", "the two agents were trained on different board sizes", "error"); return; }
-    g.moves = []; g.values = {}; g.analysis = null; g.over = false; g.paused = false;
-    if (board.size !== g.size) board.setSize(g.size);
-    setMsg("pl-msg", "");
-    afterMove();
+    setMsg("pl-msg", sentence([...new Set(switched)]));
   }
 
   function onClick(idx) {
@@ -501,13 +528,27 @@ views.play = (() => {
         $("pl-mode").onchange = () => {
           const ava = $("pl-mode").value === "ava";
           $("pl-agent-b-wrap").hidden = !ava;
-          $("pl-agent-a-wrap").firstChild.textContent = ava ? "Agent X" : "Agent";
+          $("pl-agent-a-wrap").firstChild.textContent = ava ? "Agent X" : $("pl-mode").value === "hvh" ? "Analysis engine" : "Agent";
+          continueGame();  // e.g. let two agents finish a game you started
         };
-        $("pl-agent-a").onchange = () => { const s = checkpointSize($("pl-agent-a").value); if (s) $("pl-size").value = s; };
+        // Choosing a network for another board size starts a game on its size; choosing a size picks
+        // fitting players (fitAgent). Anything else applies to the running game.
+        const continueGame = () => { g.token++; g.paused = false; syncSettings(); afterMove(); };
+        $("pl-agent-a").onchange = $("pl-agent-b").onchange = ev => {
+          const s = checkpointSize(ev.target.value);
+          if (s && s !== g.size) { $("pl-size").value = s; newGame(); } else continueGame();
+        };
+        $("pl-size").onchange = newGame;
+        $("pl-sims").onchange = () => { g.sims = Math.max(0, +$("pl-sims").value || 0); };
       }
       refreshCheckpoints().then(() => {
         const want = params.get("agent");
-        if (want) { $("pl-agent-a").value = want; $("pl-mode").value = "human-x"; $("pl-mode").onchange(); newGame(); }
+        if (want) {
+          $("pl-agent-a").value = want; $("pl-mode").value = "human-x";
+          $("pl-agent-b-wrap").hidden = true; $("pl-agent-a-wrap").firstChild.textContent = "Agent";
+          $("pl-size").value = checkpointSize(want) || $("pl-size").value;
+          newGame();
+        }
         else if (!g.moves.length) { const s = checkpointSize($("pl-agent-a").value); if (s) { $("pl-size").value = s; } newGame(); }
         else render();
       });
@@ -606,7 +647,7 @@ views.games = (() => {
     const f = $("gv-filter").value;
     items = items.filter(i => !f || i.kind === f);
     $("gv-files").innerHTML = items.length ? items.map(i => `<div class="item ${i.path === r.file ? "selected" : ""}" data-path="${esc(i.path)}"><div>
-      <div class="title">${esc(i.title)}</div><div class="sub">${esc(i.kind)}${i.run ? " - " + esc(i.run) : ""} - ${i.count} games - ${i.board_size}x${i.board_size} - ${timeAgo(i.modified)}</div></div></div>`).join("")
+      <div class="title">${esc(i.title)}</div><div class="sub">${esc(i.kind)}${i.run ? " - " + esc(i.run) : ""} - ${i.count} game${i.count === 1 ? "" : "s"} - ${i.board_size}x${i.board_size} - ${timeAgo(i.modified)}</div></div></div>`).join("")
       : '<div class="empty">No games stored yet. Play, run matches, or train (self-play and evaluation games are stored per iteration).</div>';
     $("gv-files").querySelectorAll(".item").forEach(el => el.onclick = () => openFile(el.dataset.path));
   }
@@ -800,12 +841,15 @@ views.analysis = (() => {
     return b;
   }
 
+  let loadToken = 0;
   async function load() {
-    const run = $("an-run").value;
+    const run = $("an-run").value, token = ++loadToken;
     if (!run) return;
+    const current = () => token === loadToken;  // a newer load (another run) supersedes this one
     const last = +$("an-last").value || 0;
     let o;
     try { o = await api.get(`/api/runs/${encodeURIComponent(run)}/openings?last=${last}`); } catch (e) { toast(e.message, true); return; }
+    if (!current()) return;
     if (!o.games) {
       for (const id of ["an-open-share", "an-open-rate"]) $(id).innerHTML = '<div class="empty">No stored self-play games for this run (runs trained before game recording was added have none).</div>';
       $("an-stats").innerHTML = ""; $("an-lengths").innerHTML = "";
@@ -820,6 +864,7 @@ views.analysis = (() => {
     // network evolution
     let detail;
     try { detail = await api.get("/api/runs/" + encodeURIComponent(run)); } catch { return; }
+    if (!current()) return;
     const cks = detail.checkpoints.filter(c => c.name.startsWith("iter_") || c.name === "best").sort((a, b) => (a.iteration ?? 0) - (b.iteration ?? 0));
     const pick = cks.length > 8 ? [...cks.filter((_, i) => i % Math.ceil(cks.length / 7) === 0), cks[cks.length - 1]] : cks;
     const evo = $("an-evo");
@@ -829,18 +874,22 @@ views.analysis = (() => {
     for (let i = 0; i < pick.length; i++) {
       try {
         const a = await api.post("/api/analyse", { player: pick[i].path, size, moves: [], simulations: 0 });
+        if (!current()) return;
         const mx = Math.max(...a.prior, 1e-9);
         miniBoard(`evo-${i}`, size, a.prior.map(v => v / mx), a.prior.map(v => v >= 0.03 ? Math.round(100 * v) + "" : ""));
         $(`evo-cap-${i}`).textContent = `${pick[i].name} (iteration ${pick[i].iteration}) - X win ${(50 * (a.net_value + 1)).toFixed(0)}%`;
-      } catch (e) { $(`evo-cap-${i}`).textContent = e.message; }
+      } catch (e) { if (!current()) return; $(`evo-cap-${i}`).textContent = e.message; }
     }
   }
 
   // ---------------- explorer
-  function exSize() { return Math.max(3, Math.min(19, +$("ex-size").value || 7)); }
+  function exSize() { return clampSize($("ex-size").value); }
   function resetExplorer() {
+    $("ex-size").value = exSize();
     exBoard = new Array(exSize() ** 2).fill(0);
     if (explorer.size !== exSize()) explorer.setSize(exSize());
+    const switched = fitAgent($("ex-net"), exSize());
+    $("ex-info").innerHTML = switched ? `<div class="muted">${esc(sentence([switched]))}</div>` : "";
     renderExplorer(null);
   }
   function renderExplorer(a) {
@@ -864,7 +913,7 @@ views.analysis = (() => {
       renderExplorer(a);
       const side = a.to_play === 1 ? "X" : "O";
       $("ex-info").innerHTML = a.winner ? `<div class="big">${a.winner === 1 ? "X" : "O"} has already won</div>` :
-        `<div><span class="big">${(50 * (a.value + 1)).toFixed(1)}%</span> <span class="muted">win probability for ${side}; network alone: ${(50 * (a.net_value + 1)).toFixed(1)}%</span></div>
+        `<div><span class="big">${(50 * (a.value + 1)).toFixed(1)}%</span> <span class="muted">win probability for ${side}${$("ex-net").value === "rollout" ? "" : `; network alone: ${(50 * (a.net_value + 1)).toFixed(1)}%`}</span></div>
          <div>Best move: <b>${moveName(a.best, explorer.size)}</b>${a.pv && a.pv.length ? ` - line: ${a.pv.map(m => moveName(m, explorer.size)).join(" ")}` : ""}</div>`;
     } catch (e) { $("ex-info").innerHTML = `<div class="msg error">${esc(e.message)}</div>`; }
   }

@@ -49,15 +49,17 @@ class MatchResult:
         return -400.0 * math.log10(1.0 / s - 1.0)
 
     def elo_ci95(self) -> tuple[float, float]:
-        n = max(1, self.games)
-        s = self.score
-        half = 1.96 * math.sqrt(max(s * (1 - s), 1e-6) / n)
+        """95 % interval of the Elo difference from the Wilson score interval, which (unlike the
+        normal approximation) stays meaningful for scores of 0 % or 100 %."""
+        n, s, z = max(1, self.games), self.score, 1.96
+        centre = (s + z * z / (2 * n)) / (1 + z * z / n)
+        half = z * math.sqrt(s * (1 - s) / n + z * z / (4 * n * n)) / (1 + z * z / n)
 
         def to_elo(x: float) -> float:
             x = min(max(x, 1e-3), 1 - 1e-3)
             return -400.0 * math.log10(1.0 / x - 1.0)
 
-        return to_elo(s - half), to_elo(s + half)
+        return to_elo(centre - half), to_elo(centre + half)
 
     def summary(self, a: str, b: str) -> str:
         lo, hi = self.elo_ci95()

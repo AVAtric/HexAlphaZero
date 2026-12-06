@@ -228,3 +228,13 @@ def test_kill_ends_a_training_run_with_all_its_workers(tmp_path):
     assert tm.stop("k", force=True)["killed"] is None
     with pytest.raises(ServiceError):
         tm.stop("k", force=False)
+
+
+def test_elo_interval_is_informative_for_perfect_scores():
+    from hexzero.arena import MatchResult
+    lo, hi = MatchResult(wins=6, losses=0).elo_ci95()
+    assert 0 < lo < 400 and hi > 600  # 6-0 is strong evidence, but far from a precise +1200
+    lo, hi = MatchResult(wins=10, losses=10).elo_ci95()
+    assert lo < 0 < hi and abs(lo + hi) < 1e-6
+    lo, hi = MatchResult(wins=0, losses=40).elo_ci95()
+    assert lo == -1200 or lo < -600 and hi < -200
