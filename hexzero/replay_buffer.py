@@ -55,7 +55,7 @@ class ReplayBuffer:
 
     def sample(self, batch_size: int, rng: np.random.Generator, augment: bool = True,
                indices: np.ndarray | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        pool = indices if indices is not None else np.arange(self.size)
+        pool = indices if indices is not None and len(indices) else np.arange(self.size)
         pick = pool[rng.integers(0, len(pool), size=batch_size)]
         planes = self.planes[pick]
         policy = self.policy[pick]

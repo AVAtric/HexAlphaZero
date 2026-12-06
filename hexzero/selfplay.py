@@ -147,9 +147,10 @@ class SelfPlayEngine:
         cpu = mp.cpu_count() or 1
         self.workers = cfg.selfplay.num_workers
         if self.workers < 0:
-            # Small networks are latency-bound: on CPU, several single-threaded processes beat
-            # one multi-threaded process by a wide margin. On a GPU, batch in one process.
-            self.workers = 0 if device.type != "cpu" else max(1, (cpu * 3) // 4)
+            # Small networks are latency-bound: several single-threaded CPU processes beat one
+            # multi-threaded process by a wide margin, and also beat Apple-Silicon MPS (high
+            # per-call latency). Only on CUDA is in-process batching on the GPU preferable.
+            self.workers = 0 if device.type == "cuda" else max(1, (cpu * 3) // 4)
         self.pool: ProcessPoolExecutor | None = None
         if self.workers > 0:
             threads = max(1, cpu // self.workers // 2)

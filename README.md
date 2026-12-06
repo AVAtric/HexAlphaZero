@@ -4,11 +4,38 @@ A self-contained AlphaZero implementation that learns the board game
 [Hex](https://en.wikipedia.org/wiki/Hex_(board_game)) purely from self-play. It uses
 no human games and no hand-crafted rewards.
 
-## Quick start
+## Setup
+
+Python 3.11 or newer is required.
+
+**Windows (conda):**
 
 ```powershell
 conda activate hexalphazero
 pip install -r requirements.txt
+```
+
+**macOS (Apple Silicon or Intel):**
+
+```bash
+git clone https://github.com/AVAtric/HexAlphaZero.git && cd HexAlphaZero
+python3 -m venv .venv && source .venv/bin/activate      # or: conda create -n hexalphazero python=3.12
+pip install -r requirements.txt
+python -m pytest                                        # ~15 s, checks the installation
+python -m hexzero play pretrained/hex7_iter25.pt         # play the included network right away
+```
+
+On a Mac, `device = "auto"` trains on the Apple GPU (`mps`) while self-play runs on CPU
+worker processes (for small networks this is much faster than self-play on `mps`). To
+run everything on the CPU instead, add `--set device=cpu`.
+
+`pretrained/hex7_iter25.pt` is a 7x7 network after 25 iterations (~22 min on an 8-core
+CPU). It beats an MCTS with 400 random-rollout simulations 40-0 while using only 100
+simulations itself, but it is still weak by human standards. Train further for a stronger agent.
+
+## Quick start
+
+```powershell
 
 python -m hexzero train --config configs/smoke.toml          # 1-minute pipeline check
 python -m hexzero train --config configs/hex7.toml           # real run (7x7)
@@ -69,7 +96,8 @@ HexPosition(7).human_vs_machine(human_player=1, machine=agent.as_engine_machine(
 
 * On CPU, small networks are latency-bound. `selfplay.num_workers = -1` (default) runs
   several single-threaded self-play processes, which was about 4× faster than one
-  multi-threaded process on an 8-core machine. On a GPU it batches in-process instead.
+  multi-threaded process on an 8-core machine. On a CUDA GPU it batches in-process
+  instead. On Apple Silicon (MPS) self-play also uses CPU workers; training uses MPS.
 * `configs/hex7.toml` gives roughly one iteration per minute on an 8-core CPU.
   `hex9`/`hex11` are meant for a GPU.
 

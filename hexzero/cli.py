@@ -154,6 +154,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    for name in ("checkpoint", "a", "b"):
+        value = getattr(args, name, None)
+        if value is not None and str(value) not in ("rollout", "random") and not Path(value).is_file():
+            sys.exit(f"error: checkpoint not found: {value}\n"
+                     f"Train first, e.g.  python -m hexzero train --config configs/hex7.toml")
     args.func(args)
 
 

@@ -105,3 +105,23 @@ def test_pipeline_end_to_end_and_resume(tmp_path):
     assert s.board[agent.select_action(s)] == 0
     machine = agent.as_engine_machine()
     assert machine(s.to_2d(), [divmod(a, 4) for a in s.legal_actions()]) in [divmod(a, 4) for a in range(16)]
+
+
+def test_resumed_trainer_follows_new_schedule_length():
+    from hexzero.config import TrainConfig
+    from hexzero.trainer import Trainer
+    model = HexNet(ModelConfig(channels=8, blocks=1))
+    cfg = TrainConfig(warmup_steps=0, lr=1e-2, min_lr=1e-4)
+    short = Trainer(model, cfg, torch.device("cpu"), total_steps_hint=100)
+    short.step = 100
+    longer = Trainer(model, cfg, torch.device("cpu"), total_steps_hint=1000)
+    longer.load_state_dict(short.state_dict())
+    assert longer.step == 100
+    assert longer.lr_at(longer.step) > 0.9 * cfg.lr  # not stuck at min_lr after resuming a longer run
+
+
+def test_replay_buffer_empty_window_falls_back_to_all_samples():
+    buf = ReplayBuffer(8, 3)
+    buf.add(np.zeros((4, 2, 3, 3), np.int8), np.full((4, 9), 1 / 9, np.float32), np.zeros(4, np.float32), 0)
+    planes, _, _ = buf.sample(5, np.random.default_rng(0), indices=buf.valid_indices(min_iteration=10))
+    assert planes.shape[0] == 5

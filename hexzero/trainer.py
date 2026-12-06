@@ -1,6 +1,7 @@
 """Network optimisation: loss, optimiser, learning-rate schedule."""
 from __future__ import annotations
 
+import contextlib
 import math
 from dataclasses import dataclass
 
@@ -76,8 +77,11 @@ class Trainer:
             for group in self.optimizer.param_groups:
                 group["lr"] = lr
             planes, pi, v = buffer.sample(self.cfg.batch_size, rng, self.cfg.augment, indices)
-            planes, pi, v = planes.to(self.device), pi.to(self.device), v.to(self.device)
-            with torch.autocast(self.device.type, dtype=self.amp_dtype, enabled=self.amp_dtype is not None):
+            # convert on the CPU: int8 tensors are not supported by every accelerator backend (e.g. MPS)
+            planes, pi, v = planes.float().to(self.device), pi.to(self.device), v.to(self.device)
+            amp = (torch.autocast(self.device.type, dtype=self.amp_dtype) if self.amp_dtype is not None
+                   else contextlib.nullcontext())
+            with amp:
                 terms = compute_loss(self.model, planes, pi, v, self.cfg.value_loss_weight)
             self.optimizer.zero_grad(set_to_none=True)
             terms.total.backward()
@@ -106,4 +110,5 @@ class Trainer:
     def load_state_dict(self, state: dict) -> None:
         self.optimizer.load_state_dict(state["optimizer"])
         self.step = int(state["step"])
-        self.total_steps_hint = int(state.get("total_steps_hint", self.total_steps_hint))
+        # total_steps_hint is deliberately *not* restored: it follows the current config, so a run
+        # resumed with more iterations gets a correspondingly longer learning-rate schedule.

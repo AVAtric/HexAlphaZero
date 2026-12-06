@@ -73,7 +73,7 @@ class NeuralEvaluator:
             self.calls += 1
             if self.model.training:
                 self.model.eval()
-            x = build_input(torch.from_numpy(np.stack(planes)).to(self.device))
+            x = build_input(torch.from_numpy(np.stack(planes))).to(self.device)
             logits, value = self.model(x)
             own, opp = x[:, 0].flatten(1), x[:, 1].flatten(1)
             logits = logits.float().masked_fill((own + opp) > 0, float("-inf"))
