@@ -1,0 +1,719 @@
+"""Backend services for the GUI: run discovery, training processes, analysis and match jobs.
+
+Everything here is independent of the web framework so it can be tested directly.
+"""
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from ..arena import MatchResult, Player, play_match
+from ..config import MCTSConfig, ModelConfig, config_from_dict
+from ..evaluator import NeuralEvaluator, RolloutEvaluator
+from ..game import HexState
+from ..mcts import MCTS
+from ..network import HexNet
+from ..pipeline import STATUS_FILE, STOP_FILE, write_json_atomic
+
+try:
+    import psutil
+except ImportError:  # psutil is optional: only needed to force-stop a training run
+    psutil = None
+
+RANDOM = "random"
+ROLLOUT = "rollout"
+
+
+class ServiceError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _read_json(path: Path, default: Any = None) -> Any:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    rows = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    try:
+                        rows.append(json.loads(line))
+                    except ValueError:  # a partially written last line
+                        pass
+    except OSError:
+        pass
+    return rows
+
+
+def _tail(path: Path, lines: int) -> list[str]:
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 200 * lines))
+            data = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return data.splitlines()[-lines:]
+
+
+def _pid_alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    if psutil is not None:
+        try:
+            return psutil.Process(pid).is_running() and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.Error:
+            return False
+    return True  # unknown without psutil: trust status.json
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return value
+
+
+class Workspace:
+    """File-system view of the project: configs, runs, checkpoints and stored games."""
+
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self.runs_dir = self.root / "runs"
+        self.configs_dir = self.root / "configs"
+        self.pretrained_dir = self.root / "pretrained"
+        self.saved_games_dir = self.root / "saved_games"
+        self._ckpt_meta: dict[str, tuple[float, dict]] = {}
+
+    # ---------------------------------------------------------------- safety
+    def resolve(self, rel: str) -> Path:
+        """Resolve a path relative to the project root, refusing anything outside it."""
+        path = (self.root / rel).resolve()
+        if path != self.root and self.root not in path.parents:
+            raise ServiceError("path outside the project", 403)
+        return path
+
+    def rel(self, path: Path) -> str:
+        return path.resolve().relative_to(self.root).as_posix()
+
+    def run_dir(self, name: str) -> Path:
+        if not name or any(ch in name for ch in "/\\:") or name.startswith("."):
+            raise ServiceError(f"invalid run name {name!r}")
+        return self.runs_dir / name
+
+    # --------------------------------------------------------------- configs
+    def configs(self) -> list[dict]:
+        out = []
+        for p in sorted(self.configs_dir.glob("*.toml")):
+            try:
+                with open(p, "rb") as fh:
+                    data = tomllib.load(fh)
+                cfg = config_from_dict(data)
+                out.append({"name": p.stem, "path": self.rel(p), "values": cfg.to_dict()})
+            except Exception as exc:  # show broken configs instead of failing the page
+                out.append({"name": p.stem, "path": self.rel(p), "error": str(exc)})
+        return out
+
+    # ------------------------------------------------------------------ runs
+    def run_status(self, run: Path) -> dict:
+        status = _read_json(run / STATUS_FILE, {}) or {}
+        state = status.get("state", "unknown")
+        if state == "running" and not _pid_alive(status.get("pid")):
+            state = "interrupted"
+        if state == "unknown":  # run created before status files existed
+            metrics = _read_jsonl(run / "metrics.jsonl")
+            cfg = _read_json(run / "config.json", {}) or {}
+            done = metrics[-1]["iteration"] + 1 if metrics else 0
+            if done >= cfg.get("train", {}).get("iterations", 1 << 30):
+                state = "finished"
+            else:
+                # Written by an older version (no status file, ignores stop requests): call it
+                # "active" if its log changed recently, so the GUI does not offer stop controls.
+                log = run / "train.log"
+                recent = log.exists() and time.time() - log.stat().st_mtime < 600
+                state = "active" if recent else "idle"
+                status["legacy"] = True
+        status["state"] = state
+        status["stop_requested"] = (run / STOP_FILE).exists()
+        return status
+
+    def runs(self) -> list[dict]:
+        out = []
+        if not self.runs_dir.exists():
+            return out
+        for run in sorted(self.runs_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if not run.is_dir() or not (run / "config.json").exists():
+                continue
+            cfg = _read_json(run / "config.json", {}) or {}
+            metrics = _read_jsonl(run / "metrics.jsonl")
+            last = metrics[-1] if metrics else {}
+            evals = [m for m in metrics if "eval/vs_best_score" in m]
+            out.append(_jsonable({
+                "name": run.name,
+                "board_size": cfg.get("game", {}).get("board_size"),
+                "iterations": cfg.get("train", {}).get("iterations"),
+                "completed": (last.get("iteration", -1) + 1) if last else 0,
+                "status": self.run_status(run),
+                "last": {k: last.get(k) for k in ("train/loss", "train/policy_loss", "train/value_loss",
+                                                  "selfplay/avg_game_length", "iteration_seconds")},
+                "last_eval": {k: evals[-1].get(k) for k in ("eval/vs_best_score", "eval/vs_rollout_score")}
+                if evals else None,
+                "modified": run.stat().st_mtime,
+                "model": cfg.get("model"),
+            }))
+        return out
+
+    def run_detail(self, name: str) -> dict:
+        run = self.run_dir(name)
+        if not (run / "config.json").exists():
+            raise ServiceError(f"run {name!r} not found", 404)
+        return _jsonable({
+            "name": name,
+            "config": _read_json(run / "config.json", {}),
+            "status": self.run_status(run),
+            "metrics": _read_jsonl(run / "metrics.jsonl"),
+            "checkpoints": [self.checkpoint_info(p) for p in sorted((run / "checkpoints").glob("*.pt"))],
+            "games": self.game_files(run / "games"),
+        })
+
+    def run_log(self, name: str, lines: int = 200) -> list[str]:
+        run = self.run_dir(name)
+        log = _tail(run / "train.log", lines)
+        console = [ln for ln in _tail(run / "console.log", lines)
+                   if "Traceback" in ln or "Error" in ln or ln.startswith(" ")]
+        return log + (["", "--- console errors ---", *console] if console and any("Error" in c for c in console)
+                      else [])
+
+    # ----------------------------------------------------------- checkpoints
+    def checkpoint_info(self, path: Path) -> dict:
+        key = str(path)
+        mtime = path.stat().st_mtime
+        cached = self._ckpt_meta.get(key)
+        if cached is None or cached[0] != mtime:
+            try:
+                ckpt = torch.load(path, map_location="cpu", weights_only=False)
+                meta = {"iteration": ckpt.get("iteration"),
+                        "board_size": ckpt.get("config", {}).get("game", {}).get("board_size"),
+                        "model": ckpt.get("model_config")}
+            except Exception as exc:
+                meta = {"error": str(exc)}
+            cached = (mtime, meta)
+            self._ckpt_meta[key] = cached
+        info = {"path": self.rel(path), "name": path.stem, "modified": mtime, **cached[1]}
+        parent = path.parent.parent.name if path.parent.name == "checkpoints" else path.parent.name
+        info["label"] = f"{parent}/{path.stem}"
+        return info
+
+    def checkpoints(self) -> list[dict]:
+        paths = list(self.pretrained_dir.glob("*.pt"))
+        if self.runs_dir.exists():
+            paths += list(self.runs_dir.glob("*/checkpoints/*.pt"))
+        infos = [self.checkpoint_info(p) for p in paths]
+        order = {"best": 0, "latest": 1}
+        infos.sort(key=lambda i: (i["label"].split("/")[0], order.get(i["name"], 2), i["name"]))
+        return infos
+
+    # ------------------------------------------------------------------ games
+    def game_files(self, folder: Path) -> list[dict]:
+        out = []
+        if not folder.exists():
+            return out
+        for p in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            data = _read_json(p, {}) or {}
+            games = data.get("games", [])
+            out.append({"path": self.rel(p), "name": p.stem, "kind": data.get("kind", "?"),
+                        "iteration": data.get("iteration"), "board_size": data.get("board_size"),
+                        "count": len(games), "title": data.get("title", p.stem),
+                        "modified": p.stat().st_mtime})
+        return out
+
+    def library(self) -> list[dict]:
+        out = self.game_files(self.saved_games_dir)
+        if self.runs_dir.exists():
+            for run in self.runs_dir.iterdir():
+                for item in self.game_files(run / "games"):
+                    item["run"] = run.name
+                    out.append(item)
+        out.sort(key=lambda i: i["modified"], reverse=True)
+        return out
+
+    def load_games(self, rel: str) -> dict:
+        path = self.resolve(rel)
+        if path.suffix != ".json" or not path.exists():
+            raise ServiceError("game file not found", 404)
+        return _read_json(path, {}) or {}
+
+    def save_games(self, kind: str, title: str, board_size: int, games: list[dict], extra: dict | None = None) -> str:
+        self.saved_games_dir.mkdir(exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        path = self.saved_games_dir / f"{kind}_{stamp}_{uuid.uuid4().hex[:4]}.json"
+        write_json_atomic(path, {"kind": kind, "title": title, "board_size": board_size,
+                                 "created": time.time(), "games": games, **(extra or {})})
+        return self.rel(path)
+
+
+# ===================================================================== training
+@dataclass
+class TrainingProcess:
+    run_name: str
+    process: subprocess.Popen
+    started: float
+    command: list[str]
+
+
+class TrainingManager:
+    """Starts training runs as independent processes (they keep running if the GUI is closed)."""
+
+    def __init__(self, ws: Workspace):
+        self.ws = ws
+        self.procs: dict[str, TrainingProcess] = {}
+
+    def start(self, config: str | None, run_name: str, resume: bool, overrides: list[str]) -> dict:
+        run = self.ws.run_dir(run_name)
+        status = self.ws.run_status(run) if run.exists() else {}
+        if status.get("state") == "running":
+            raise ServiceError(f"run {run_name!r} is already running", 409)
+        if (run / "checkpoints" / "latest.pt").exists() and not resume:
+            raise ServiceError(f"run {run_name!r} already exists: enable 'resume' or choose another name", 409)
+        cmd = [sys.executable, "-m", "hexzero", "train"]
+        if config:
+            cmd += ["--config", str(self.ws.resolve(config))]
+        for item in [f"run_name={run_name}", f"runs_dir={self.ws.runs_dir.as_posix()}", *overrides]:
+            item = item.strip()
+            if item:
+                if "=" not in item:
+                    raise ServiceError(f"override must look like section.key=value: {item!r}")
+                cmd += ["--set", item]
+        if resume:
+            cmd.append("--resume")
+        run.mkdir(parents=True, exist_ok=True)
+        console = open(run / "console.log", "a", encoding="utf-8")
+        console.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(cmd)}\n")
+        console.flush()
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen(cmd, cwd=self.ws.root, stdout=console, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, **kwargs)
+        console.close()
+        self.procs[run_name] = TrainingProcess(run_name, proc, time.time(), cmd)
+        return {"run": run_name, "pid": proc.pid, "command": cmd}
+
+    def stop(self, run_name: str, force: bool = False) -> dict:
+        run = self.ws.run_dir(run_name)
+        if not force:
+            (run / STOP_FILE).touch()
+            return {"run": run_name, "stopping": "after the current iteration"}
+        pid = None
+        if run_name in self.procs:
+            pid = self.procs[run_name].process.pid
+        else:
+            pid = (self.ws.run_status(run) or {}).get("pid")
+        if not pid:
+            raise ServiceError("no process known for this run", 404)
+        if psutil is None:
+            raise ServiceError("force stop needs the 'psutil' package", 500)
+        try:
+            proc = psutil.Process(pid)
+            cmdline = " ".join(proc.cmdline())
+            if "hexzero" not in cmdline or "train" not in cmdline:
+                raise ServiceError("process is not a hexzero training run; refusing to kill it", 409)
+            for child in proc.children(recursive=True):
+                child.kill()
+            proc.kill()
+        except psutil.NoSuchProcess:
+            pass
+        (run / STOP_FILE).unlink(missing_ok=True)
+        status = _read_json(run / STATUS_FILE, {}) or {}
+        if status:
+            status.update({"state": "stopped", "phase": "", "updated": time.time()})
+            write_json_atomic(run / STATUS_FILE, status)
+        return {"run": run_name, "killed": pid}
+
+    def processes(self) -> list[dict]:
+        out = []
+        for name, p in list(self.procs.items()):
+            code = p.process.poll()
+            out.append({"run": name, "pid": p.process.pid, "started": p.started,
+                        "running": code is None, "exit_code": code})
+        return out
+
+
+# ===================================================================== analysis
+class ModelCache:
+    """Loads networks on demand (CPU: lowest latency for single-position searches)."""
+
+    def __init__(self, ws: Workspace, capacity: int = 6):
+        self.ws = ws
+        self.capacity = capacity
+        self._models: OrderedDict[str, tuple[float, NeuralEvaluator, Any, threading.Lock]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, rel: str) -> tuple[NeuralEvaluator, Any, threading.Lock]:
+        path = self.ws.resolve(rel)
+        if not path.exists():
+            raise ServiceError(f"checkpoint {rel!r} not found", 404)
+        mtime = path.stat().st_mtime
+        with self._lock:
+            hit = self._models.get(rel)
+            if hit is not None and hit[0] == mtime:
+                self._models.move_to_end(rel)
+                return hit[1], hit[2], hit[3]
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        model = HexNet(ModelConfig(**ckpt["model_config"]))
+        model.load_state_dict(ckpt["model"])
+        model.eval()
+        cfg = config_from_dict(ckpt["config"])
+        entry = (mtime, NeuralEvaluator(model, "cpu", 100_000), cfg, threading.Lock())
+        with self._lock:
+            self._models[rel] = entry
+            while len(self._models) > self.capacity:
+                self._models.popitem(last=False)
+        return entry[1], entry[2], entry[3]
+
+
+def replay(size: int, moves: list[int]) -> HexState:
+    state = HexState(size)
+    for m in moves:
+        try:
+            state.play(int(m))
+        except ValueError as exc:
+            raise ServiceError(str(exc)) from exc
+    return state
+
+
+class Analyzer:
+    def __init__(self, ws: Workspace):
+        self.ws = ws
+        self.models = ModelCache(ws)
+        self._rollout_lock = threading.Lock()
+
+    def board_size_of(self, player: str) -> int | None:
+        if player in (RANDOM, ROLLOUT):
+            return None
+        return self.ws.checkpoint_info(self.ws.resolve(player)).get("board_size")
+
+    def analyse(self, player: str, size: int, moves: list[int], simulations: int,
+                seed: int | None = None, board: list[int] | None = None, to_play: int | None = None) -> dict:
+        """Search a position given by ``moves`` (or by ``board`` + ``to_play``).
+        ``simulations == 0`` returns the raw network output only."""
+        if board is not None:
+            if len(board) != size * size or any(v not in (-1, 0, 1) for v in board):
+                raise ServiceError("board must contain size*size values from {-1, 0, 1}")
+            if to_play not in (None, 1, -1):
+                raise ServiceError("to_play must be 1 or -1")
+            state = HexState.from_board(np.asarray(board).reshape(size, size), to_play)
+        else:
+            state = replay(size, moves)
+        n2 = size * size
+        result: dict[str, Any] = {"to_play": state.to_play, "winner": state.winner,
+                                  "num_moves": state.num_moves}
+        if state.is_terminal():
+            return result
+        rng = np.random.default_rng(seed)
+        legal = state.legal_actions()
+        if player == RANDOM:
+            result.update({"best": int(rng.choice(legal)), "value": None})
+            return result
+        if player == ROLLOUT:
+            evaluator, mcts_cfg, lock = RolloutEvaluator(1, seed), MCTSConfig(), self._rollout_lock
+            simulations = max(simulations, 1)
+        else:
+            evaluator, cfg, lock = self.models.get(player)
+            if cfg.game.board_size != size:
+                raise ServiceError(f"this network was trained on {cfg.game.board_size}x{cfg.game.board_size}; "
+                                   f"the board is {size}x{size}")
+            mcts_cfg = cfg.mcts
+        mcts_cfg = MCTSConfig(**{**vars(mcts_cfg), "dirichlet_epsilon": 0.0, "reuse_tree": False})
+        t0 = time.perf_counter()
+        with lock:
+            priors, values = evaluator.evaluate([state])
+            result["prior"] = [float(x) for x in priors[0]]
+            result["net_value"] = float(values[0])
+            if simulations <= 0:
+                result["best"] = int(np.argmax(priors[0]))
+                result["value"] = float(values[0])
+                return result
+            tree = MCTS(mcts_cfg, rng)
+            tree.set_root(state)
+            tree.search(evaluator, simulations)
+        root = tree.root
+        visits = np.zeros(n2)
+        q = np.full(n2, np.nan)
+        visits[root.actions] = root.N
+        with np.errstate(invalid="ignore", divide="ignore"):
+            q[root.actions] = np.where(root.N > 0, root.W / np.maximum(root.N, 1e-9), np.nan)
+        total = max(root.N.sum(), 1.0)
+        order = np.argsort(-root.N)[:8]
+        result.update({
+            "best": tree.select_action(0.0),
+            "value": tree.root_value(),
+            "visits": [float(v / total) for v in visits],
+            "q": [None if math.isnan(x) else float(x) for x in q],
+            "top": [{"move": int(root.actions[i]), "share": float(root.N[i] / total),
+                     "prior": float(root.raw_priors[i]),
+                     "q": float(root.W[i] / root.N[i]) if root.N[i] > 0 else None} for i in order],
+            "pv": tree.principal_variation(12),
+            "simulations": int(total),
+            "seconds": time.perf_counter() - t0,
+        })
+        return result
+
+    def player(self, spec: str, simulations: int, size: int) -> tuple[Player, MCTSConfig | None]:
+        if spec == RANDOM:
+            return Player(RANDOM, None, 0), None
+        if spec == ROLLOUT:
+            return Player(ROLLOUT, RolloutEvaluator(1), simulations), None
+        path = self.ws.resolve(spec)
+        if not path.exists():
+            raise ServiceError(f"checkpoint {spec!r} not found", 404)
+        # a private evaluator per job: matches run in their own thread
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        model = HexNet(ModelConfig(**ckpt["model_config"]))
+        model.load_state_dict(ckpt["model"])
+        model.eval()
+        cfg = config_from_dict(ckpt["config"])
+        if cfg.game.board_size != size:
+            raise ServiceError(f"{spec} was trained on {cfg.game.board_size}x{cfg.game.board_size}, "
+                               f"the match is {size}x{size}")
+        return Player(spec, NeuralEvaluator(model, "cpu", 100_000), simulations), cfg.mcts
+
+
+# ======================================================================== jobs
+def fit_elo(names: list[str], results: dict[tuple[int, int], tuple[int, int]], iters: int = 500) -> list[float]:
+    """Bradley-Terry ratings (Elo scale, mean 0) via the MM algorithm (Hunter 2004).
+
+    Every pairing gets half a virtual win and loss, which keeps 100 % scores finite.
+    """
+    k = len(names)
+    wins = np.zeros((k, k))
+    for (i, j), (w, l) in results.items():
+        if w + l > 0:
+            wins[i, j] += w + 0.5
+            wins[j, i] += l + 0.5
+    games = wins + wins.T
+    if games.sum() == 0:
+        return [0.0] * k
+    gamma = np.ones(k)
+    total_wins = wins.sum(axis=1)
+    for _ in range(iters):
+        denom = (games / (gamma[:, None] + gamma[None, :])).sum(axis=1)
+        new = np.where(denom > 0, total_wins / np.maximum(denom, 1e-12), gamma)
+        new /= np.exp(np.mean(np.log(np.maximum(new, 1e-12))))
+        if np.max(np.abs(new - gamma)) < 1e-10:
+            gamma = new
+            break
+        gamma = new
+    elo = 400.0 * np.log10(np.maximum(gamma, 1e-12))
+    return [float(x) for x in elo - elo.mean()]
+
+
+@dataclass
+class Job:
+    id: str
+    kind: str
+    params: dict
+    state: str = "running"   # running | finished | stopped | error
+    progress: float = 0.0
+    message: str = ""
+    result: dict = field(default_factory=dict)
+    started: float = field(default_factory=time.time)
+    finished: float | None = None
+    stop_event: threading.Event = field(default_factory=threading.Event)
+
+    def public(self) -> dict:
+        return _jsonable({"id": self.id, "kind": self.kind, "params": self.params, "state": self.state,
+                          "progress": self.progress, "message": self.message, "result": self.result,
+                          "started": self.started, "finished": self.finished})
+
+
+class JobManager:
+    """Background matches and tournaments (one thread per job)."""
+
+    def __init__(self, ws: Workspace, analyzer: Analyzer):
+        self.ws = ws
+        self.analyzer = analyzer
+        self.jobs: OrderedDict[str, Job] = OrderedDict()
+
+    def list(self) -> list[dict]:
+        return [j.public() for j in reversed(self.jobs.values())]
+
+    def get(self, job_id: str) -> dict:
+        if job_id not in self.jobs:
+            raise ServiceError("job not found", 404)
+        return self.jobs[job_id].public()
+
+    def stop(self, job_id: str) -> dict:
+        if job_id not in self.jobs:
+            raise ServiceError("job not found", 404)
+        self.jobs[job_id].stop_event.set()
+        return self.jobs[job_id].public()
+
+    def _launch(self, kind: str, params: dict, target) -> dict:
+        job = Job(uuid.uuid4().hex[:8], kind, params)
+        self.jobs[job.id] = job
+        while len(self.jobs) > 50:
+            self.jobs.popitem(last=False)
+
+        def runner():
+            try:
+                target(job)
+                job.state = "stopped" if job.stop_event.is_set() else "finished"
+            except Exception as exc:
+                job.state = "error"
+                job.message = f"{type(exc).__name__}: {exc}"
+            job.finished = time.time()
+            job.progress = 1.0 if job.state == "finished" else job.progress
+
+        threading.Thread(target=runner, daemon=True, name=f"job-{job.id}").start()
+        return job.public()
+
+    @staticmethod
+    def _label(spec: str) -> str:
+        if spec in (RANDOM, ROLLOUT):
+            return spec
+        p = Path(spec)
+        return f"{p.parent.parent.name}/{p.stem}" if p.parent.name == "checkpoints" else p.stem
+
+    def start_match(self, a: str, b: str, games: int, sims_a: int, sims_b: int, size: int,
+                    opening_moves: int, seed: int) -> dict:
+        pa, cfg_a = self.analyzer.player(a, sims_a, size)
+        pb, cfg_b = self.analyzer.player(b, sims_b, size)
+        mcts_cfg = cfg_a or cfg_b or MCTSConfig()
+        la, lb = self._label(a), self._label(b)
+        params = {"a": a, "b": b, "label_a": la, "label_b": lb, "games": games, "sims_a": sims_a,
+                  "sims_b": sims_b, "size": size, "opening_moves": opening_moves}
+
+        def target(job: Job):
+            total = 2 * ((games + 1) // 2)
+
+            def on_progress(res: MatchResult, _total: int):
+                job.progress = res.games / total
+                job.result = self._match_summary(res)
+
+            res = play_match(pa, pb, mcts_cfg, size, games, opening_moves, seed=seed,
+                             max_concurrent=16, progress=on_progress, should_stop=job.stop_event.is_set)
+            job.result = self._match_summary(res)
+            records = [{"moves": r["moves"], "winner": r["winner"], "opening": r["opening"],
+                        "players": [la, lb] if r["a_colour"] == 1 else [lb, la]} for r in res.records]
+            if records:
+                job.result["file"] = self.ws.save_games("match", f"{la} vs {lb}", size, records,
+                                                        {"summary": job.result})
+
+        return self._launch("match", params, target)
+
+    @staticmethod
+    def _match_summary(res: MatchResult) -> dict:
+        lo, hi = res.elo_ci95()
+        return {"wins": res.wins, "losses": res.losses, "games": res.games, "score": res.score,
+                "elo": res.elo, "elo_low": lo, "elo_high": hi, "wins_as_first": res.wins_as_first,
+                "games_as_first": res.games_as_first}
+
+    def start_tournament(self, players: list[str], games_per_pair: int, sims: int, size: int,
+                         opening_moves: int, seed: int) -> dict:
+        if len(players) < 2:
+            raise ServiceError("a tournament needs at least two players")
+        built = [self.analyzer.player(p, sims, size) for p in players]
+        labels = [self._label(p) for p in players]
+        mcts_cfg = next((c for _, c in built if c is not None), MCTSConfig())
+        params = {"players": players, "labels": labels, "games_per_pair": games_per_pair, "sims": sims,
+                  "size": size, "opening_moves": opening_moves}
+
+        def target(job: Job):
+            pairs = [(i, j) for i in range(len(players)) for j in range(i + 1, len(players))]
+            results: dict[tuple[int, int], tuple[int, int]] = {}
+            records = []
+            for n, (i, j) in enumerate(pairs):
+                if job.stop_event.is_set():
+                    break
+                job.message = f"{labels[i]} vs {labels[j]}"
+                res = play_match(built[i][0], built[j][0], mcts_cfg, size, games_per_pair, opening_moves,
+                                 seed=seed + n, max_concurrent=16, should_stop=job.stop_event.is_set)
+                results[(i, j)] = (res.wins, res.losses)
+                for r in res.records:
+                    records.append({"moves": r["moves"], "winner": r["winner"], "opening": r["opening"],
+                                    "players": [labels[i], labels[j]] if r["a_colour"] == 1
+                                    else [labels[j], labels[i]]})
+                elo = fit_elo(labels, results)
+                job.progress = (n + 1) / len(pairs)
+                job.result = {
+                    "ratings": sorted(({"player": labels[k], "elo": elo[k]} for k in range(len(labels))),
+                                      key=lambda x: -x["elo"]),
+                    "pairs": [{"a": labels[a], "b": labels[b], "wins": w, "losses": l}
+                              for (a, b), (w, l) in results.items()],
+                }
+            job.message = ""
+            if records:
+                job.result["file"] = self.ws.save_games("tournament", "Tournament: " + ", ".join(labels), size,
+                                                        records, {"summary": job.result})
+
+        return self._launch("tournament", params, target)
+
+
+# ===================================================================== analysis
+def opening_statistics(ws: Workspace, run_name: str, last_iterations: int = 0) -> dict:
+    """First-move frequencies and win rates from the stored self-play games of a run."""
+    run = ws.run_dir(run_name)
+    files = sorted((run / "games").glob("selfplay_iter_*.json"))
+    if last_iterations > 0:
+        files = files[-last_iterations:]
+    size = None
+    counts = wins = None
+    lengths_by_iter = []
+    total = first_wins = 0
+    for f in files:
+        data = _read_json(f, {}) or {}
+        size = size or data.get("board_size")
+        if size is None:
+            continue
+        if counts is None:
+            counts, wins = np.zeros(size * size), np.zeros(size * size)
+        games = data.get("games", [])
+        if games:
+            lengths_by_iter.append({"iteration": data.get("iteration"),
+                                    "mean": float(np.mean([len(g["moves"]) for g in games]))})
+        for g in games:
+            if not g["moves"]:
+                continue
+            first = g["moves"][0]
+            counts[first] += 1
+            wins[first] += g["winner"] == 1
+            total += 1
+            first_wins += g["winner"] == 1
+    if counts is None:
+        return {"board_size": None, "games": 0}
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rate = np.where(counts > 0, wins / np.maximum(counts, 1), np.nan)
+    return _jsonable({"board_size": size, "games": total, "files": len(files),
+                      "first_move_share": [float(c / max(total, 1)) for c in counts],
+                      "first_move_winrate": [None if math.isnan(x) else float(x) for x in rate],
+                      "first_player_winrate": first_wins / max(total, 1),
+                      "lengths": lengths_by_iter})

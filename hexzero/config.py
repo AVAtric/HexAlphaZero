@@ -50,6 +50,7 @@ class SelfPlayConfig:
     temperature_moves: int = 8       # moves played with ``temperature``; afterwards the most-visited move
     value_target_q_weight: float = 0.0  # blend game outcome with root Q for the value target
     nn_cache_size: int = 200_000
+    save_games: int = 16             # self-play games per iteration stored for review in the GUI
 
 
 @dataclass
@@ -72,6 +73,7 @@ class TrainConfig:
     steps_per_iteration: int = 0     # >0 overrides sample_reuse
     augment: bool = True             # random 180-degree rotations
     checkpoint_keep: int = 5
+    checkpoint_milestone_every: int = 10  # iter_* snapshots at multiples of this are kept forever (0 = off)
 
 
 @dataclass

@@ -37,6 +37,7 @@ class SelfPlayResult:
     nn_positions: int = 0
     elapsed: float = 0.0
     game_lengths: list[int] = field(default_factory=list)
+    game_records: list[dict] = field(default_factory=list)  # {"moves": [...], "winner": +-1}
 
     @staticmethod
     def merge(results: list["SelfPlayResult"], board_size: int) -> "SelfPlayResult":
@@ -54,11 +55,12 @@ class SelfPlayResult:
             merged.nn_positions += r.nn_positions
             merged.elapsed = max(merged.elapsed, r.elapsed)
             merged.game_lengths.extend(r.game_lengths)
+            merged.game_records.extend(r.game_records)
         return merged
 
 
 class _Game:
-    __slots__ = ("state", "tree", "records")
+    __slots__ = ("state", "tree", "records", "moves")
 
     def __init__(self, cfg: Config, rng: np.random.Generator):
         self.state = HexState(cfg.game.board_size)
@@ -66,6 +68,7 @@ class _Game:
         self.tree.set_root(self.state)
         # (planes, canonical policy, to_play, root q)
         self.records: list[tuple[np.ndarray, np.ndarray, int, float]] = []
+        self.moves: list[int] = []
 
 
 def play_games(cfg: Config, evaluator: Evaluator, num_games: int, rng: np.random.Generator) -> SelfPlayResult:
@@ -97,6 +100,7 @@ def play_games(cfg: Config, evaluator: Evaluator, num_games: int, rng: np.random
             temperature = sp.temperature if state.num_moves < sp.temperature_moves else 0.0
             action = g.tree.select_action(temperature)
             state.play(action)
+            g.moves.append(action)
             g.tree.advance(action)
             if state.is_terminal():
                 finished.append(g)
@@ -108,6 +112,7 @@ def play_games(cfg: Config, evaluator: Evaluator, num_games: int, rng: np.random
             result.moves += g.state.num_moves
             result.game_lengths.append(g.state.num_moves)
             result.first_player_wins += int(winner == 1)
+            result.game_records.append({"moves": g.moves, "winner": winner})
             w = sp.value_target_q_weight
             for planes, pi, to_play, q in g.records:
                 z = float(winner * to_play)

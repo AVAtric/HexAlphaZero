@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HexZero</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,4 90,27 90,73 50,96 10,73 10,27' fill='%23e5484d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav id="sidebar">
+  <div class="brand">
+    <svg viewBox="0 0 100 100" class="logo"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27"/></svg>
+    <div><div class="brand-name">HexZero</div><div class="brand-sub">AlphaZero for Hex</div></div>
+  </div>
+  <a href="#overview" data-view="overview">Overview</a>
+  <a href="#training" data-view="training">Training</a>
+  <a href="#play" data-view="play">Play</a>
+  <a href="#arena" data-view="arena">Arena</a>
+  <a href="#games" data-view="games">Game review</a>
+  <a href="#analysis" data-view="analysis">Analysis</a>
+  <div class="sidebar-foot" id="sysinfo"></div>
+</nav>
+
+<main>
+  <!-- ============================================================ OVERVIEW -->
+  <section id="view-overview" class="view">
+    <header><h1>Overview</h1><p class="muted">Training runs, background jobs and the networks available in this project.</p></header>
+    <div class="grid-2">
+      <div class="card"><h2>Training runs</h2><div id="ov-runs" class="list"></div></div>
+      <div class="card"><h2>Background jobs</h2><div id="ov-jobs" class="list"></div></div>
+    </div>
+    <div class="card"><h2>Networks</h2><div id="ov-ckpts" class="table-wrap"></div></div>
+  </section>
+
+  <!-- ============================================================ TRAINING -->
+  <section id="view-training" class="view">
+    <header><h1>Training</h1><p class="muted">Start, resume and monitor AlphaZero runs. Runs continue when the GUI is closed.</p></header>
+    <div class="layout-side">
+      <div>
+        <div class="card">
+          <h2>Start or resume</h2>
+          <label>Template<select id="tr-template"></select></label>
+          <label>Run name<input id="tr-name" placeholder="hex7"></label>
+          <label class="check"><input type="checkbox" id="tr-resume"> Resume an existing run with this name</label>
+          <div class="form-grid">
+            <label>Board size<input type="number" id="tr-size" min="3" max="19"></label>
+            <label>Iterations<input type="number" id="tr-iters" min="1"></label>
+            <label>Res. blocks<input type="number" id="tr-blocks" min="1"></label>
+            <label>Channels<input type="number" id="tr-channels" min="8" step="8"></label>
+            <label>Simulations<input type="number" id="tr-sims" min="1"></label>
+            <label>Fast sims<input type="number" id="tr-fast" min="1"></label>
+            <label>Games / iter<input type="number" id="tr-games" min="1"></label>
+            <label>Workers<input type="number" id="tr-workers" min="-1" title="-1 = automatic"></label>
+            <label>Eval every<input type="number" id="tr-eval" min="0"></label>
+            <label>Device<select id="tr-device"><option>auto</option><option>cpu</option><option>cuda</option><option>mps</option></select></label>
+          </div>
+          <label>Extra overrides <span class="muted">(one <code>section.key=value</code> per line)</span>
+            <textarea id="tr-overrides" rows="3" placeholder="train.lr=0.001&#10;mcts.c_puct_init=1.5"></textarea></label>
+          <div class="row"><button class="primary" id="tr-start">Start training</button><span id="tr-msg" class="msg"></span></div>
+        </div>
+        <div class="card"><h2>Runs</h2><div id="tr-runs" class="list"></div></div>
+      </div>
+      <div>
+        <div class="card" id="tr-monitor">
+          <div class="row spread">
+            <h2 id="mon-title">Select a run</h2>
+            <div class="row">
+              <button id="mon-stop" class="warn" disabled title="finish the current iteration, then stop">Stop after iteration</button>
+              <button id="mon-kill" class="danger" disabled title="terminate immediately">Kill</button>
+            </div>
+          </div>
+          <div id="mon-status" class="status-line"></div>
+          <div class="progress"><div id="mon-bar"></div></div>
+          <div id="mon-stats" class="stats"></div>
+        </div>
+        <div class="chart-grid" id="mon-charts"></div>
+        <div class="card"><div class="row spread"><h2>Log</h2><label class="check"><input type="checkbox" id="mon-follow" checked> follow</label></div><pre id="mon-log" class="log"></pre></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ PLAY -->
+  <section id="view-play" class="view">
+    <div class="layout-board">
+      <div class="board-col">
+        <div class="board-head">
+          <div id="pl-turn" class="turn"></div>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="pl-heat"> Show AI analysis</label>
+            <label class="check"><input type="checkbox" id="pl-coords" checked> Coordinates</label>
+          </div>
+        </div>
+        <div class="evalbar"><div id="pl-evalbar"></div><span id="pl-evaltext"></span></div>
+        <div id="pl-board" class="board"></div>
+      </div>
+      <div class="panel-col">
+        <div class="card">
+          <h2>New game</h2>
+          <label>Mode<select id="pl-mode">
+            <option value="human-x">You play X (first, left-right)</option>
+            <option value="human-o">You play O (second, top-bottom)</option>
+            <option value="hvh">Human vs human (with analysis)</option>
+            <option value="ava">Agent vs agent</option>
+          </select></label>
+          <label id="pl-agent-a-wrap">Agent<select id="pl-agent-a" class="player-select"></select></label>
+          <label id="pl-agent-b-wrap" hidden>Agent O<select id="pl-agent-b" class="player-select"></select></label>
+          <div class="form-grid">
+            <label>Board size<input type="number" id="pl-size" min="3" max="19" value="7"></label>
+            <label>Simulations<input type="number" id="pl-sims" min="0" value="400"></label>
+          </div>
+          <div class="row"><button class="primary" id="pl-new">New game</button>
+            <button id="pl-undo">Undo</button><button id="pl-hint">Hint</button>
+            <button id="pl-auto" hidden>Pause</button><button id="pl-save">Save</button></div>
+          <div id="pl-msg" class="msg"></div>
+        </div>
+        <div class="card"><h2>Engine view</h2><div id="pl-info" class="engine"></div></div>
+        <div class="card"><h2>Win probability (X)</h2><div id="pl-wpchart" class="chart small"></div></div>
+        <div class="card"><h2>Moves</h2><div id="pl-moves" class="moves"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ ARENA -->
+  <section id="view-arena" class="view">
+    <header><h1>Arena</h1><p class="muted">Simulate matches between networks and baselines. Each random opening is played with both colours.</p></header>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Match</h2>
+        <div class="form-grid">
+          <label>Player A<select id="ar-a" class="player-select"></select></label>
+          <label>Simulations A<input type="number" id="ar-sa" value="100" min="0"></label>
+          <label>Player B<select id="ar-b" class="player-select"></select></label>
+          <label>Simulations B<input type="number" id="ar-sb" value="100" min="0"></label>
+          <label>Games<input type="number" id="ar-games" value="20" min="2" step="2"></label>
+          <label>Random opening moves<input type="number" id="ar-open" value="2" min="0"></label>
+          <label>Board size<input type="number" id="ar-size" value="7" min="3" max="19"></label>
+        </div>
+        <div class="row"><button class="primary" id="ar-start">Start match</button><span id="ar-msg" class="msg"></span></div>
+      </div>
+      <div class="card">
+        <h2>Tournament</h2>
+        <p class="muted">Round robin; ratings are a Bradley-Terry fit on the Elo scale.</p>
+        <div id="to-players" class="checklist"></div>
+        <div class="form-grid">
+          <label>Games per pair<input type="number" id="to-games" value="10" min="2" step="2"></label>
+          <label>Simulations<input type="number" id="to-sims" value="100" min="1"></label>
+          <label>Board size<input type="number" id="to-size" value="7" min="3" max="19"></label>
+          <label>Random opening moves<input type="number" id="to-open" value="2" min="0"></label>
+        </div>
+        <div class="row"><button class="primary" id="to-start">Start tournament</button><span id="to-msg" class="msg"></span></div>
+      </div>
+    </div>
+    <div class="card"><h2>Jobs</h2><div id="ar-jobs" class="list"></div></div>
+  </section>
+
+  <!-- ============================================================ GAMES -->
+  <section id="view-games" class="view">
+    <div class="layout-board">
+      <div class="board-col">
+        <div class="board-head"><div id="gv-title" class="turn">Select a game</div>
+          <label class="check"><input type="checkbox" id="gv-heat"> Analysis overlay</label></div>
+        <div class="evalbar"><div id="gv-evalbar"></div><span id="gv-evaltext"></span></div>
+        <div id="gv-board" class="board"></div>
+        <div class="replay-controls">
+          <button id="gv-first" title="Home">&#x23EE;</button><button id="gv-prev" title="Left arrow">&#x25C0;</button>
+          <button id="gv-play" title="Space">&#x25B6;</button><button id="gv-next" title="Right arrow">&#x25B6;&#x25B6;</button>
+          <button id="gv-last" title="End">&#x23ED;</button>
+          <input type="range" id="gv-slider" min="0" max="0" value="0"><span id="gv-pos" class="muted"></span>
+        </div>
+      </div>
+      <div class="panel-col">
+        <div class="card"><h2>Library</h2>
+          <label>Filter<select id="gv-filter"><option value="">all</option><option>play</option><option>match</option><option>tournament</option><option>self-play</option><option>evaluation</option></select></label>
+          <div id="gv-files" class="list scroll"></div></div>
+        <div class="card"><h2>Games in file</h2><div id="gv-list" class="list scroll"></div></div>
+        <div class="card"><h2>Analyse</h2>
+          <label>Network<select id="gv-net" class="net-select"></select></label>
+          <div class="form-grid"><label>Simulations<input type="number" id="gv-sims" value="100" min="0"></label>
+            <div class="row end"><button id="gv-full">Analyse whole game</button></div></div>
+          <div id="gv-wpchart" class="chart small"></div>
+          <div id="gv-mistakes" class="engine"></div>
+          <div id="gv-info" class="engine" style="margin-top:8px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ ANALYSIS -->
+  <section id="view-analysis" class="view">
+    <header><h1>Analysis</h1><p class="muted">What did the network learn? Openings, game statistics, network evolution and a free position explorer.</p></header>
+    <div class="card"><div class="row"><label>Run<select id="an-run"></select></label><label>Last iterations<input type="number" id="an-last" value="0" min="0" title="0 = all"></label><button id="an-load">Load</button></div></div>
+    <div class="grid-3">
+      <div class="card"><h2>First-move frequency</h2><div id="an-open-share" class="board mini"></div></div>
+      <div class="card"><h2>First-player win rate by opening</h2><div id="an-open-rate" class="board mini"></div></div>
+      <div class="card"><h2>Self-play statistics</h2><div id="an-stats" class="stats"></div><div id="an-lengths" class="chart small"></div></div>
+    </div>
+    <div class="card"><h2>Network evolution: opening policy on the empty board</h2><div id="an-evo" class="evo"></div></div>
+    <div class="card">
+      <h2>Position explorer</h2>
+      <p class="muted">Click: place X / O / erase (selected tool). The selected network analyses the position for the side to move.</p>
+      <div class="layout-board inner">
+        <div class="board-col"><div id="ex-board" class="board"></div></div>
+        <div class="panel-col">
+          <div class="row"><span>Tool</span><button class="tool active" data-tool="1">X</button><button class="tool" data-tool="-1">O</button><button class="tool" data-tool="0">Erase</button><button id="ex-clear">Clear</button></div>
+          <div class="form-grid">
+            <label>Network<select id="ex-net" class="net-select"></select></label>
+            <label>Board size<input type="number" id="ex-size" value="7" min="3" max="19"></label>
+            <label>Side to move<select id="ex-tomove"><option value="1">X</option><option value="-1">O</option></select></label>
+            <label>Simulations<input type="number" id="ex-sims" value="200" min="0"></label>
+            <label>Overlay<select id="ex-overlay"><option value="visits">search visits</option><option value="prior">network policy</option><option value="q">move value (Q)</option></select></label>
+          </div>
+          <button class="primary" id="ex-run">Analyse position</button>
+          <div id="ex-info" class="engine"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+<script src="/static/hexboard.js"></script>
+<script src="/static/charts.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

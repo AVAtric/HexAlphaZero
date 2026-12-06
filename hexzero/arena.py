@@ -7,7 +7,8 @@ advantage from the comparison.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from typing import Callable
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -31,6 +32,7 @@ class MatchResult:
     losses: int = 0
     wins_as_first: int = 0
     games_as_first: int = 0
+    records: list = field(default_factory=list)  # {"moves", "a_colour", "winner", "opening"} per game
 
     @property
     def games(self) -> int:
@@ -70,8 +72,13 @@ def _search_cfg(base: MCTSConfig) -> MCTSConfig:
 
 
 def play_match(a: Player, b: Player, mcts_cfg: MCTSConfig, board_size: int, num_games: int,
-               opening_moves: int = 2, seed: int = 0, max_concurrent: int = 64) -> MatchResult:
-    """Play ``num_games`` (rounded up to even) between ``a`` and ``b`` and report from A's side."""
+               opening_moves: int = 2, seed: int = 0, max_concurrent: int = 64,
+               progress: Callable[[MatchResult, int], None] | None = None,
+               should_stop: Callable[[], bool] | None = None) -> MatchResult:
+    """Play ``num_games`` (rounded up to even) between ``a`` and ``b`` and report from A's side.
+
+    ``progress(result, total_games)`` is called after every finished batch; ``should_stop()``
+    is polled between moves and ends the match early (finished games are kept)."""
     rng = np.random.default_rng(seed)
     cfg = _search_cfg(mcts_cfg)
     pairs = (num_games + 1) // 2
@@ -103,7 +110,8 @@ def play_match(a: Player, b: Player, mcts_cfg: MCTSConfig, board_size: int, num_
                 t = MCTS(cfg, rng)
                 t.set_root(state)
                 trees[key] = t
-            games.append({"state": state, "a_colour": a_colour, "trees": trees})
+            games.append({"state": state, "a_colour": a_colour, "trees": trees, "moves": list(opening),
+                          "opening": len(opening)})
 
         active = [g for g in games if not g["state"].is_terminal()]
         while active:
@@ -121,15 +129,26 @@ def play_match(a: Player, b: Player, mcts_cfg: MCTSConfig, board_size: int, num_
             for g in active:
                 move = g.pop("move")
                 g["state"].play(move)
+                g["moves"].append(move)
                 for t in g["trees"].values():
                     t.advance(move)
             active = [g for g in active if not g["state"].is_terminal()]
 
+            if should_stop is not None and should_stop():
+                break
         for g in games:
+            if not g["state"].is_terminal():
+                continue  # interrupted
             a_won = g["state"].winner == g["a_colour"]
             result.wins += int(a_won)
             result.losses += int(not a_won)
             if g["a_colour"] == 1:
                 result.games_as_first += 1
                 result.wins_as_first += int(a_won)
+            result.records.append({"moves": g["moves"], "a_colour": g["a_colour"],
+                                   "winner": g["state"].winner, "opening": g["opening"]})
+        if progress is not None:
+            progress(result, len(jobs))
+        if should_stop is not None and should_stop():
+            break
     return result

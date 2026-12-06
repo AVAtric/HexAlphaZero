@@ -1,4 +1,8 @@
 torch>=2.1
 numpy>=1.24
-matplotlib>=3.7   # optional: `hexzero plot`
-pytest>=7         # optional: tests
+fastapi>=0.110          # GUI (python -m hexzero gui)
+uvicorn[standard]>=0.29 # GUI web server
+psutil>=5.9             # GUI: force-stop a training run
+matplotlib>=3.7         # optional: `hexzero plot`
+pytest>=7               # optional: tests
+httpx2                  # optional: lets the tests exercise the GUI's HTTP API

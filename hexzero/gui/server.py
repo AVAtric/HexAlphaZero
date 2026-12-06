@@ -1,0 +1,196 @@
+"""FastAPI application serving the HexZero GUI (REST API + static single-page frontend)."""
+from __future__ import annotations
+
+import threading
+import webbrowser
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .. import __version__
+from .services import (Analyzer, JobManager, ServiceError, TrainingManager, Workspace, opening_statistics)
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+class TrainRequest(BaseModel):
+    config: str | None = None
+    run_name: str
+    resume: bool = False
+    overrides: list[str] = Field(default_factory=list)
+
+
+class StopRequest(BaseModel):
+    force: bool = False
+
+
+class AnalyseRequest(BaseModel):
+    player: str                       # checkpoint path, "rollout" or "random"
+    size: int = Field(ge=2, le=26)
+    moves: list[int] = Field(default_factory=list)
+    board: list[int] | None = None    # alternatively a free position (flat, size*size) ...
+    to_play: int | None = None        # ... with the side to move (+1 / -1)
+    simulations: int = Field(default=200, ge=0, le=20000)
+    seed: int | None = None
+
+
+class MatchRequest(BaseModel):
+    a: str
+    b: str
+    size: int = Field(ge=2, le=26)
+    games: int = Field(default=20, ge=1, le=2000)
+    sims_a: int = Field(default=100, ge=0, le=20000)
+    sims_b: int = Field(default=100, ge=0, le=20000)
+    opening_moves: int = Field(default=2, ge=0, le=20)
+    seed: int = 0
+
+
+class TournamentRequest(BaseModel):
+    players: list[str]
+    size: int = Field(ge=2, le=26)
+    games_per_pair: int = Field(default=10, ge=2, le=1000)
+    sims: int = Field(default=100, ge=1, le=20000)
+    opening_moves: int = Field(default=2, ge=0, le=20)
+    seed: int = 0
+
+
+class SaveGameRequest(BaseModel):
+    title: str = "Game"
+    size: int = Field(ge=2, le=26)
+    moves: list[int]
+    winner: int = 0
+    players: list[str] = Field(default_factory=lambda: ["X", "O"])
+
+
+def create_app(root: Path) -> FastAPI:
+    ws = Workspace(root)
+    training = TrainingManager(ws)
+    analyzer = Analyzer(ws)
+    jobs = JobManager(ws, analyzer)
+    app = FastAPI(title="HexZero", version=__version__)
+
+    @app.exception_handler(ServiceError)
+    async def _service_error(_: Request, exc: ServiceError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    # ------------------------------------------------------------ overview
+    @app.get("/api/info")
+    def info():
+        import torch
+        return {"version": __version__, "root": str(ws.root), "torch": torch.__version__,
+                "cuda": torch.cuda.is_available(),
+                "mps": bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())}
+
+    @app.get("/api/configs")
+    def configs():
+        return ws.configs()
+
+    @app.get("/api/runs")
+    def runs():
+        return ws.runs()
+
+    @app.get("/api/runs/{name}")
+    def run_detail(name: str):
+        return ws.run_detail(name)
+
+    @app.get("/api/runs/{name}/log")
+    def run_log(name: str, lines: int = 200):
+        return {"lines": ws.run_log(name, min(max(lines, 10), 2000))}
+
+    @app.get("/api/runs/{name}/openings")
+    def run_openings(name: str, last: int = 0):
+        return opening_statistics(ws, name, last)
+
+    @app.get("/api/checkpoints")
+    def checkpoints():
+        return ws.checkpoints()
+
+    # ------------------------------------------------------------ training
+    @app.post("/api/train/start")
+    def train_start(req: TrainRequest):
+        return training.start(req.config, req.run_name.strip(), req.resume, req.overrides)
+
+    @app.post("/api/train/{name}/stop")
+    def train_stop(name: str, req: StopRequest):
+        return training.stop(name, req.force)
+
+    @app.get("/api/train/processes")
+    def train_processes():
+        return training.processes()
+
+    # ------------------------------------------------------------ play / analysis
+    @app.post("/api/analyse")
+    def analyse(req: AnalyseRequest):
+        return analyzer.analyse(req.player, req.size, req.moves, req.simulations, req.seed, req.board, req.to_play)
+
+    # ------------------------------------------------------------ games
+    @app.get("/api/games")
+    def games():
+        return ws.library()
+
+    @app.get("/api/games/file")
+    def game_file(path: str):
+        return ws.load_games(path)
+
+    @app.post("/api/games/save")
+    def game_save(req: SaveGameRequest):
+        path = ws.save_games("play", req.title, req.size,
+                             [{"moves": req.moves, "winner": req.winner, "players": req.players, "opening": 0}])
+        return {"path": path}
+
+    # ------------------------------------------------------------ jobs
+    @app.post("/api/jobs/match")
+    def job_match(req: MatchRequest):
+        return jobs.start_match(req.a, req.b, req.games, req.sims_a, req.sims_b, req.size,
+                                req.opening_moves, req.seed)
+
+    @app.post("/api/jobs/tournament")
+    def job_tournament(req: TournamentRequest):
+        return jobs.start_tournament(req.players, req.games_per_pair, req.sims, req.size,
+                                     req.opening_moves, req.seed)
+
+    @app.get("/api/jobs")
+    def job_list():
+        return jobs.list()
+
+    @app.get("/api/jobs/{job_id}")
+    def job_get(job_id: str):
+        return jobs.get(job_id)
+
+    @app.post("/api/jobs/{job_id}/stop")
+    def job_stop(job_id: str):
+        return jobs.stop(job_id)
+
+    # ------------------------------------------------------------ frontend
+    @app.get("/api/{rest:path}")
+    def api_404(rest: str):
+        raise HTTPException(404, f"unknown endpoint /api/{rest}")
+
+    @app.middleware("http")
+    async def _no_cache_static(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"  # always pick up updated frontend files
+        return response
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def serve(root: Path, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
+    import uvicorn
+
+    app = create_app(root)
+    url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}/"
+    print(f"HexZero GUI running at {url}  (Ctrl+C to quit)")
+    if open_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=host, port=port, log_level="warning")

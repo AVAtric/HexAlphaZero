@@ -116,6 +116,15 @@ def _cmd_plot(args: argparse.Namespace) -> None:
     print(f"wrote {out}")
 
 
+def _cmd_gui(args: argparse.Namespace) -> None:
+    try:
+        from .gui.server import serve
+    except ImportError as exc:
+        sys.exit(f"error: the GUI needs extra packages ({exc.name}). Install them with:\n"
+                 f"  pip install -r requirements.txt")
+    serve(args.root, args.host, args.port, not args.no_browser)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hexzero", description="AlphaZero for the game of Hex")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -145,6 +154,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="auto")
     p.set_defaults(func=_cmd_arena)
+
+    p = sub.add_parser("gui", help="start the web GUI (training control, play, review, analysis)")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="interface to bind (0.0.0.0 makes the GUI reachable from other machines)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    p.add_argument("--root", type=Path, default=Path("."), help="project directory (contains runs/, configs/)")
+    p.set_defaults(func=_cmd_gui)
 
     p = sub.add_parser("plot", help="plot metrics.jsonl of a run to metrics.png")
     p.add_argument("run_dir", type=Path)

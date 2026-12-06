@@ -21,8 +21,8 @@ pip install -r requirements.txt
 git clone https://github.com/AVAtric/HexAlphaZero.git && cd HexAlphaZero
 python3 -m venv .venv && source .venv/bin/activate      # or: conda create -n hexalphazero python=3.12
 pip install -r requirements.txt
-python -m pytest                                        # ~15 s, checks the installation
-python -m hexzero play pretrained/hex7_iter25.pt         # play the included network right away
+python -m pytest                                        # ~20 s, checks the installation
+python -m hexzero gui                                   # opens the GUI in your browser
 ```
 
 On a Mac, `device = "auto"` trains on the Apple GPU (`mps`) while self-play runs on CPU
@@ -33,10 +33,36 @@ run everything on the CPU instead, add `--set device=cpu`.
 CPU). It beats an MCTS with 400 random-rollout simulations 40-0 while using only 100
 simulations itself, but it is still weak by human standards. Train further for a stronger agent.
 
-## Quick start
+## The GUI
 
 ```powershell
+python -m hexzero gui
+```
 
+This starts a local web server and opens `http://localhost:8765` in the browser. It works
+the same on Windows, macOS and Linux and needs no internet connection. Stop it with Ctrl+C;
+training runs started from the GUI keep running in their own process.
+
+| Page | What you can do |
+|---|---|
+| **Overview** | All training runs with live status and progress, background jobs, and every network (checkpoint) in the project. |
+| **Training** | Start a run from a config template (board size, network size, simulations, games per iteration, workers, device, free `section.key=value` overrides); resume a run with more iterations; monitor it live: phase, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log. **Stop after iteration** finishes the current iteration and saves; **Kill** ends it at once. |
+| **Play** | Play X or O against any network, the rollout MCTS or a random player; human vs human with engine support; or watch two agents play each other. Optional analysis overlay: search heatmap, the expected continuation as numbered ghost stones, win-probability bar and graph, top moves with visits, prior and value. Undo, hint and save. |
+| **Arena** | Simulate matches between any two players (with separate simulation budgets), or a round-robin tournament with Bradley-Terry/Elo ratings. Every opening is played with both colours. |
+| **Game review** | Replay any stored game (your games, matches, tournaments, and the self-play and evaluation games that training stores each iteration) with keyboard control. A network can analyse each position, or the whole game to draw the win-probability graph and list the biggest mistakes. |
+| **Analysis** | Opening statistics from self-play (first-move frequency and win rate per cell), game-length trend, the network's opening policy across checkpoints (how its preferences evolved), and a position explorer: set up any position and see policy, search visits and move values. |
+
+`--host 0.0.0.0` makes the GUI reachable from other machines (for example to watch a run on
+another computer). Anyone who can reach the port can then start and stop training, so only do
+this on a trusted network. Other options: `--port`, `--no-browser`, `--root <project dir>`.
+
+Runs started from the command line appear in the GUI as well, and can be stopped from it.
+Runs started with a HexZero version older than the GUI are shown as "active" and can only
+be monitored; stop them in their terminal and resume them to get full control.
+
+## Command line
+
+```powershell
 python -m hexzero train --config configs/smoke.toml          # 1-minute pipeline check
 python -m hexzero train --config configs/hex7.toml           # real run (7x7)
 python -m hexzero train --config configs/hex7.toml --resume  # continue after a stop
@@ -44,6 +70,7 @@ python -m hexzero play runs/hex7/checkpoints/best.pt --human first
 python -m hexzero arena runs/hex7/checkpoints/best.pt rollout --games 40 --sims 200
 python -m hexzero arena runs/hex7/checkpoints/best.pt random --games 40   # sanity check
 python -m hexzero plot runs/hex7                             # -> runs/hex7/metrics.png
+python -m hexzero gui                                        # graphical interface
 python -m pytest
 ```
 
@@ -73,8 +100,9 @@ Any config value can be overridden from the command line with
 | `hexzero/replay_buffer.py` | Ring buffer (int8 planes) with augmentation and on-disk persistence. |
 | `hexzero/trainer.py` | Soft-target policy cross-entropy (illegal moves masked) + value MSE; AdamW/SGD, warm-up + cosine LR, gradient clipping, bf16 autocast on CUDA. |
 | `hexzero/arena.py` | Batched matches; each random opening is played with both colours; Elo with 95 % CI. |
-| `hexzero/pipeline.py` | Training loop, checkpoints (`latest`, `best`, rolling `iter_*`), resume, optional AlphaGo-Zero gating, JSONL/TensorBoard metrics. |
+| `hexzero/pipeline.py` | Training loop, checkpoints (`latest`, `best`, rolling `iter_*` plus milestones every 10 iterations), resume, graceful stop, live `status.json`, stored self-play/evaluation games, optional AlphaGo-Zero gating, JSONL/TensorBoard metrics. |
 | `hexzero/agent.py` | Playing agent with analysis (win probability, top moves, PV), plus an adapter for `HexPosition.human_vs_machine`. |
+| `hexzero/gui/` | FastAPI backend (`server.py` routes, `services.py`: run discovery, training processes, analysis, match/tournament jobs) and a dependency-free frontend in `static/` (SVG hex board, SVG charts). |
 
 ### Conventions
 
@@ -103,5 +131,9 @@ HexPosition(7).human_vs_machine(human_player=1, machine=agent.as_engine_machine(
 
 ## Outputs of a run (`runs/<run_name>/`)
 
-`config.json`, `train.log`, `metrics.jsonl`, `tensorboard/` (if installed),
-`replay_buffer.npz`, `checkpoints/{latest,best,iter_XXXX}.pt`.
+`config.json`, `train.log`, `metrics.jsonl`, `status.json` (live state), `tensorboard/` (if
+installed), `replay_buffer.npz`, `checkpoints/{latest,best,iter_XXXX}.pt`,
+`games/{selfplay,eval}_iter_XXXX.json` (stored games for review).
+
+To stop a run cleanly from anywhere, create an empty file named `STOP` in its run directory:
+it stops after the current iteration. Games saved from the GUI go to `saved_games/`.

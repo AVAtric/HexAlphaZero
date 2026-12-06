@@ -5,6 +5,7 @@ import copy
 import json
 import logging
 import math
+import os
 import shutil
 import time
 from pathlib import Path
@@ -22,6 +23,16 @@ from .trainer import Trainer
 from .utils import MetricsWriter, load_checkpoint, resolve_device, save_checkpoint, seed_everything, setup_logging
 
 log = logging.getLogger("hexzero")
+
+STOP_FILE = "STOP"          # create this file in the run directory to stop after the current iteration
+STATUS_FILE = "status.json"
+
+
+def write_json_atomic(path: Path, data) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    tmp.replace(path)
 
 
 class AlphaZeroPipeline:
@@ -88,10 +99,27 @@ class AlphaZeroPipeline:
         extra = {"trainer": self.trainer.state_dict(), "best_iteration": self.best_iteration}
         save_checkpoint(self.ckpt_dir / "latest.pt", self.model, self.cfg, iteration, extra)
         shutil.copyfile(self.ckpt_dir / "latest.pt", self.ckpt_dir / f"iter_{iteration:04d}.pt")
-        snapshots = sorted(self.ckpt_dir.glob("iter_*.pt"))
+        milestone = self.cfg.train.checkpoint_milestone_every
+        snapshots = [p for p in sorted(self.ckpt_dir.glob("iter_*.pt"))
+                     if not (milestone > 0 and (int(p.stem.split("_")[1]) + 1) % milestone == 0)]
         for old in snapshots[: max(0, len(snapshots) - self.cfg.train.checkpoint_keep)]:
             old.unlink()
         self.buffer.save(self.run_dir / "replay_buffer.npz")
+
+    def _save_games(self, name: str, iteration: int, kind: str, records: list[dict],
+                    players: tuple[str, str] | None = None) -> None:
+        """Store game move lists (``runs/<run>/games/*.json``) for replay in the GUI."""
+        if not records:
+            return
+        games = []
+        for r in records:
+            p = r.get("players", players) or ("?", "?")
+            games.append({"moves": [int(m) for m in r["moves"]], "winner": int(r["winner"]),
+                          "players": list(p), "opening": int(r.get("opening", 0))})
+        out = {"kind": kind, "iteration": iteration, "board_size": self.cfg.game.board_size,
+               "created": time.time(), "games": games}
+        (self.run_dir / "games").mkdir(exist_ok=True)
+        write_json_atomic(self.run_dir / "games" / name, out)
 
     def _save_best(self, iteration: int) -> None:
         self.best_model.load_state_dict(self.model.state_dict())
@@ -99,14 +127,40 @@ class AlphaZeroPipeline:
         save_checkpoint(self.ckpt_dir / "best.pt", self.best_model, self.cfg, iteration)
 
     # ------------------------------------------------------------ main loop
+    def _status(self, state: str, phase: str = "", iteration: int | None = None, **extra) -> None:
+        self._status_data.update({"state": state, "phase": phase, "updated": time.time(), **extra})
+        if iteration is not None:
+            self._status_data["iteration"] = iteration
+        write_json_atomic(self.run_dir / STATUS_FILE, self._status_data)
+
     def run(self) -> None:
         cfg = self.cfg
+        stop_file = self.run_dir / STOP_FILE
+        stop_file.unlink(missing_ok=True)
+        self._status_data = {"run_name": cfg.run_name, "pid": os.getpid(), "started": time.time(),
+                             "iterations": cfg.train.iterations, "board_size": cfg.game.board_size,
+                             "start_iteration": self.start_iteration}
+        self._status("running", "starting", self.start_iteration)
         if self.start_iteration == 0 and not (self.ckpt_dir / "best.pt").exists():
             self._save_best(0)
+        final = "finished"
         try:
             for it in range(self.start_iteration, cfg.train.iterations):
+                if stop_file.exists():
+                    stop_file.unlink(missing_ok=True)
+                    final = "stopped"
+                    log.info("stop requested: stopping before iteration %d", it)
+                    break
                 self._iteration(it)
+        except KeyboardInterrupt:
+            final = "stopped"
+            raise
+        except BaseException as exc:
+            final = "error"
+            self._status_data["error"] = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
+            self._status(final, "")
             self.selfplay.close()
             self.metrics.close()
 
@@ -116,9 +170,12 @@ class AlphaZeroPipeline:
         metrics: dict[str, float] = {}
 
         # 1) self-play with the current (or gated best) network
+        self._status("running", "self-play", it)
         actor = self.best_model if cfg.eval.gating else self.model
         actor.eval()
         sp = self.selfplay.run(actor, cfg.selfplay.games_per_iteration, seed=cfg.seed * 100_003 + it)
+        self._save_games(f"selfplay_iter_{it:04d}.json", it, "self-play",
+                         sp.game_records[: cfg.selfplay.save_games], players=("self-play", "self-play"))
         self.buffer.add(sp.planes, sp.policy, sp.value, it)
         lengths = np.asarray(sp.game_lengths) if sp.game_lengths else np.zeros(1)
         metrics.update({
@@ -133,6 +190,7 @@ class AlphaZeroPipeline:
         })
 
         # 2) optimisation
+        self._status("running", "training", it)
         t1 = time.perf_counter()
         if len(self.buffer) >= cfg.train.min_replay_size:
             if cfg.train.steps_per_iteration > 0:
@@ -149,6 +207,7 @@ class AlphaZeroPipeline:
 
         # 3) evaluation / gating
         if cfg.eval.every > 0 and (it + 1) % cfg.eval.every == 0:
+            self._status("running", "evaluation", it)
             metrics.update(self._evaluate(it))
 
         self._save(it)
@@ -169,6 +228,10 @@ class AlphaZeroPipeline:
         cand = Player("candidate", NeuralEvaluator(self.model, self.device, 0), ev.simulations)
         best = Player("best", NeuralEvaluator(self.best_model, self.device, 0), ev.simulations)
         res = play_match(cand, best, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it)
+        self._save_games(f"eval_iter_{it:04d}.json", it, "evaluation",
+                         [{"moves": r["moves"], "winner": r["winner"], "opening": r["opening"],
+                           "players": ("candidate", f"best@{self.best_iteration}")[::r["a_colour"]]}
+                          for r in res.records])
         log.info("eval  %s (best = iteration %d)", res.summary("candidate", "best"), self.best_iteration)
         out["eval/vs_best_score"] = res.score
         out["eval/vs_best_elo"] = res.elo
