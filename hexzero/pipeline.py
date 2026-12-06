@@ -7,6 +7,8 @@ import logging
 import math
 import os
 import shutil
+import signal
+import threading
 import time
 from pathlib import Path
 
@@ -29,7 +31,8 @@ STATUS_FILE = "status.json"
 
 
 def write_json_atomic(path: Path, data) -> None:
-    tmp = path.with_name(path.name + ".tmp")
+    # A per-process temp name: the GUI and the training process may both write status.json.
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh)
     tmp.replace(path)
@@ -80,6 +83,15 @@ class AlphaZeroPipeline:
 
     def _resume(self, path: Path) -> None:
         ckpt = load_checkpoint(path, self.device)
+        saved_size = ckpt.get("config", {}).get("game", {}).get("board_size", self.cfg.game.board_size)
+        saved_model = ckpt.get("model_config") or {}
+        wanted = vars(self.cfg.model)
+        if any(wanted.get(k) != v for k, v in saved_model.items()) or saved_size != self.cfg.game.board_size:
+            raise ValueError(
+                f"cannot resume {self.run_dir}: the checkpoint has board {saved_size} and network "
+                f"{saved_model}, the config asks for board {self.cfg.game.board_size} and "
+                f"network {wanted}. Resume with the run's own settings "
+                f"(omit --config to use {self.run_dir / 'config.json'}).")
         self.model.load_state_dict(ckpt["model"])
         self.trainer.load_state_dict(ckpt["trainer"])
         self.start_iteration = int(ckpt["iteration"]) + 1
@@ -128,7 +140,10 @@ class AlphaZeroPipeline:
 
     # ------------------------------------------------------------ main loop
     def _status(self, state: str, phase: str = "", iteration: int | None = None, **extra) -> None:
-        self._status_data.update({"state": state, "phase": phase, "updated": time.time(), **extra})
+        now = time.time()
+        if phase != self._status_data.get("phase"):
+            self._status_data["phase_started"] = now
+        self._status_data.update({"state": state, "phase": phase, "updated": now, **extra})
         if iteration is not None:
             self._status_data["iteration"] = iteration
         write_json_atomic(self.run_dir / STATUS_FILE, self._status_data)
@@ -141,6 +156,7 @@ class AlphaZeroPipeline:
                              "iterations": cfg.train.iterations, "board_size": cfg.game.board_size,
                              "start_iteration": self.start_iteration}
         self._status("running", "starting", self.start_iteration)
+        restore = self._install_signal_handlers()
         if self.start_iteration == 0 and not (self.ckpt_dir / "best.pt").exists():
             self._save_best(0)
         final = "finished"
@@ -160,9 +176,28 @@ class AlphaZeroPipeline:
             self._status_data["error"] = f"{type(exc).__name__}: {exc}"
             raise
         finally:
+            for sig, handler in restore.items():
+                signal.signal(sig, handler)
             self._status(final, "")
             self.selfplay.close()
             self.metrics.close()
+
+    @staticmethod
+    def _install_signal_handlers() -> dict:
+        """Turn SIGTERM / SIGHUP (``kill <pid>``, closing the terminal window) into the same clean
+        shutdown as Ctrl+C, so the status file says "stopped" instead of a stale "running"."""
+        if threading.current_thread() is not threading.main_thread():
+            return {}
+
+        def _raise(signum, _frame):
+            raise KeyboardInterrupt(f"signal {signum}")
+
+        previous = {}
+        for name in ("SIGTERM", "SIGHUP"):
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                previous[sig] = signal.signal(sig, _raise)
+        return previous
 
     def _iteration(self, it: int) -> None:
         cfg = self.cfg

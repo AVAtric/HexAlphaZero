@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import json
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -166,10 +167,12 @@ def parse_override(text: str) -> dict[str, Any]:
 
 
 def load_config(path: str | os.PathLike | None = None, overrides: list[str] | None = None) -> Config:
+    """Defaults <- TOML file (or the ``config.json`` stored in a run directory) <- overrides."""
     cfg = Config()
     if path is not None:
         with open(path, "rb") as fh:
-            _apply(cfg, tomllib.load(fh))
+            data = json.load(fh) if str(path).lower().endswith(".json") else tomllib.load(fh)
+        _apply(cfg, data)
     for item in overrides or []:
         _apply(cfg, parse_override(item))
     validate(cfg)

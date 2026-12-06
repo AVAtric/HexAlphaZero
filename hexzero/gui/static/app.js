@@ -198,7 +198,7 @@ views.training = (() => {
       const r = await api.post("/api/train/start", { config: $("tr-template").value, run_name: name, resume, overrides });
       setMsg("tr-msg", `started (pid ${r.pid})`, "ok");
       toast(`Training "${name}" started`);
-      setTimeout(() => select(name), 1500);
+      select(name);
     } catch (e) { setMsg("tr-msg", e.message, "error"); }
     finally { $("tr-start").disabled = false; }
   }
@@ -206,23 +206,27 @@ views.training = (() => {
   async function refreshRuns() {
     try { store.runs = await api.get("/api/runs"); } catch { return; }
     $("tr-runs").innerHTML = store.runs.length ? store.runs.map(r => {
-      const s = runState(r);
+      const s = runState(r), busy = s === "running" || s === "active";
       return `<div class="item ${r.name === selected ? "selected" : ""}" data-run="${esc(r.name)}"><div style="flex:1">
         <div class="row spread"><span class="title">${esc(r.name)}</span><span class="pill ${s}">${s}</span></div>
         <div class="sub">${r.board_size}x${r.board_size} - ${r.completed}/${r.iterations} iterations</div></div>
-        <button class="small" data-resume="${esc(r.name)}">Resume</button></div>`;
+        ${busy ? "" : `<button class="small" data-resume="${esc(r.name)}">Resume</button>`}</div>`;
     }).join("") : '<div class="empty">No runs yet.</div>';
     $("tr-runs").querySelectorAll(".item").forEach(el => el.onclick = ev => {
       if (ev.target.dataset.resume) return;
       select(el.dataset.run);
     });
     $("tr-runs").querySelectorAll("button[data-resume]").forEach(b => b.onclick = async () => {
-      const d = await api.get("/api/runs/" + encodeURIComponent(b.dataset.resume));
+      let d;
+      try { d = await api.get("/api/runs/" + encodeURIComponent(b.dataset.resume)); } catch (e) { return toast(e.message, true); }
       $("tr-name").value = b.dataset.resume;
       $("tr-resume").checked = true;
       syncResume();
       fillFrom(d.config);
-      setMsg("tr-msg", "Adjust iterations (or other settings) and press Start to resume.");
+      const done = d.metrics.length ? d.metrics[d.metrics.length - 1].iteration + 1 : 0;
+      if (done >= d.config.train.iterations) $("tr-iters").value = d.config.train.iterations + 50;
+      setMsg("tr-msg", "The run continues with its own stored settings; the fields above override them. " +
+        "Adjust iterations (or other settings) and press Start to resume.");
     });
   }
 
@@ -252,17 +256,25 @@ views.training = (() => {
 
   async function updateMonitor() {
     if (!selected) return;
+    const name = selected;
     let d;
-    try { d = await api.get("/api/runs/" + encodeURIComponent(selected)); } catch (e) { $("mon-status").textContent = e.message; return; }
+    try { d = await api.get("/api/runs/" + encodeURIComponent(name)); } catch (e) { if (name === selected) $("mon-status").textContent = e.message; return; }
+    if (name !== selected) return;  // another run was selected meanwhile
     const st = d.status || {}, metrics = d.metrics, last = metrics[metrics.length - 1] || {};
     const total = d.config.train.iterations, done = last.iteration !== undefined ? last.iteration + 1 : 0;
     const state = runState({ status: st, completed: done, iterations: total });
     const recent = metrics.slice(-5).map(m => m.iteration_seconds).filter(Boolean);
     const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : NaN;
     const running = state === "running";
-    $("mon-status").innerHTML = `<span class="pill ${state}">${state}</span> ${st.phase ? "phase: <b>" + esc(st.phase) + "</b>" : ""}
-      ${running ? ` - iteration ${(st.iteration ?? done) + 1} - ETA ${duration(avg * (total - done))}` : ""}
-      ${st.stop_requested ? " - <b>stop requested</b>" : ""} ${st.error ? " - " + esc(st.error) : ""}
+    const phaseFor = running && st.phase_started ? ` for ${duration(Math.max(1, Date.now() / 1000 - st.phase_started))}` : "";
+    const notes = {
+      interrupted: "the training process is gone (crashed, killed outside the GUI, or the computer restarted). Resume to continue from the last checkpoint.",
+      error: esc(st.error || "the run failed; see the log below"),
+      stopped: st.killed ? "killed; resume to continue from the last checkpoint" : "",
+    };
+    $("mon-status").innerHTML = `<span class="pill ${state}">${state}</span> ${running && st.phase ? "phase: <b>" + esc(st.phase) + "</b>" + phaseFor : ""}
+      ${running && st.phase !== "launching" ? ` - iteration ${Math.min(total, (st.iteration ?? done) + 1)} of ${total} - ETA ${duration(avg * (total - done))}` : ""}
+      ${running && st.stop_requested ? " - <b>stops after this iteration</b>" : ""} ${notes[state] ? " - " + notes[state] : ""}
       ${st.legacy && state === "active" ? " - started by an older HexZero version: monitoring only (update and resume it to control it here)" : ""}`;
     $("mon-bar").style.width = `${100 * Math.min(1, done / total)}%`;
     const evals = metrics.filter(m => m["eval/vs_best_score"] !== undefined), ev = evals[evals.length - 1] || {};
@@ -281,8 +293,10 @@ views.training = (() => {
 
   async function updateLog() {
     if (!selected) return;
+    const name = selected;
     try {
-      const { lines } = await api.get(`/api/runs/${encodeURIComponent(selected)}/log?lines=300`);
+      const { lines } = await api.get(`/api/runs/${encodeURIComponent(name)}/log?lines=300`);
+      if (name !== selected) return;
       const el = $("mon-log");
       el.textContent = lines.join("\n");
       if ($("mon-follow").checked) el.scrollTop = el.scrollHeight;
@@ -301,13 +315,19 @@ views.training = (() => {
         $("tr-resume").onchange = syncResume;
         $("tr-start").onclick = start;
         $("mon-stop").onclick = async () => {
-          try { await api.post(`/api/train/${encodeURIComponent(selected)}/stop`, { force: false }); toast("The run stops after the current iteration."); updateMonitor(); }
+          try { await api.post(`/api/train/${encodeURIComponent(selected)}/stop`, { force: false }); toast("The run stops after the current iteration."); }
           catch (e) { toast(e.message, true); }
+          refreshRuns(); updateMonitor();
         };
         $("mon-kill").onclick = async () => {
-          if (!confirm(`Kill "${selected}" immediately? Progress of the current iteration is lost; you can resume from the last checkpoint.`)) return;
-          try { await api.post(`/api/train/${encodeURIComponent(selected)}/stop`, { force: true }); toast("Training process killed."); updateMonitor(); }
-          catch (e) { toast(e.message, true); }
+          const name = selected;
+          if (!confirm(`Kill "${name}" immediately? Progress of the current iteration is lost; you can resume from the last checkpoint.`)) return;
+          $("mon-kill").disabled = true;
+          try {
+            const r = await api.post(`/api/train/${encodeURIComponent(name)}/stop`, { force: true });
+            toast(r.killed ? `Training process ${r.killed} and its workers killed.` : "The process had already ended; the run is marked as stopped.");
+          } catch (e) { toast(e.message, true); }
+          refreshRuns(); updateMonitor(); updateLog();
         };
         await loadConfigs();
       }

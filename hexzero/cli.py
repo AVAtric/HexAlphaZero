@@ -21,8 +21,18 @@ def _cmd_train(args: argparse.Namespace) -> None:
     from .config import load_config
     from .pipeline import AlphaZeroPipeline
 
-    cfg = load_config(args.config, args.set)
-    AlphaZeroPipeline(cfg, resume=args.resume).run()
+    config = args.config
+    if args.resume and config is None:
+        # continue with the run's own stored settings (run_name / runs_dir may come from --set)
+        stored = load_config(None, args.set).run_dir / "config.json"
+        if stored.exists():
+            config = stored
+    cfg = load_config(config, args.set)
+    try:
+        AlphaZeroPipeline(cfg, resume=args.resume).run()
+    except KeyboardInterrupt:  # Ctrl+C, SIGTERM or SIGHUP: the pipeline already saved its status
+        print("training interrupted; resume with --resume", file=sys.stderr)
+        sys.exit(130)
 
 
 def _cmd_play(args: argparse.Namespace) -> None:
@@ -133,7 +143,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", type=Path, default=None, help="TOML config file")
     p.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
                    help="override a config value (repeatable)")
-    p.add_argument("--resume", action="store_true", help="continue the run in <runs_dir>/<run_name>")
+    p.add_argument("--resume", action="store_true",
+                   help="continue the run in <runs_dir>/<run_name> (without --config: with its stored settings)")
     p.set_defaults(func=_cmd_train)
 
     p = sub.add_parser("play", help="play against a trained network in the terminal")

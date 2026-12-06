@@ -19,10 +19,10 @@ hexzero = "hexzero.cli:main"
 
 [tool.setuptools]
 packages = ["hexzero", "hexzero.gui"]
+py-modules = ["hex_engine"]
 
 [tool.setuptools.package-data]
 "hexzero.gui" = ["static/*"]
-py-modules = ["hex_engine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

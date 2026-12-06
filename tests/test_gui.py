@@ -137,3 +137,94 @@ def test_http_api(project):
     saved = c.post("/api/games/save", json={"size": 4, "moves": [0, 1], "players": ["a", "b"]}).json()
     assert c.get("/api/games/file", params={"path": saved["path"]}).json()["games"][0]["moves"] == [0, 1]
     assert c.get("/api/unknown").status_code == 404
+
+
+# ------------------------------------------------------------------ training process control
+def _write_status(run: Path, **status) -> None:
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "config.json").write_text(json.dumps(load_config(None, TINY).to_dict()))
+    (run / "status.json").write_text(json.dumps(status))
+
+
+def test_run_status_detects_dead_and_reused_pids(tmp_path):
+    psutil = pytest.importorskip("psutil")
+    import os
+    ws = Workspace(tmp_path)
+    me = psutil.Process(os.getpid())
+    # this process exists, but was created long after the run "started": a reused PID
+    _write_status(tmp_path / "runs" / "a", state="running", phase="self-play", pid=os.getpid(),
+                  started=me.create_time() - 3600)
+    assert ws.run_status(tmp_path / "runs" / "a")["state"] == "interrupted"
+    _write_status(tmp_path / "runs" / "b", state="running", phase="self-play", pid=os.getpid(),
+                  started=me.create_time() + 1)
+    assert ws.run_status(tmp_path / "runs" / "b")["state"] == "running"
+    _write_status(tmp_path / "runs" / "c", state="running", phase="launching", pid=2 ** 22 + 12345,
+                  started=time.time())
+    st = ws.run_status(tmp_path / "runs" / "c")
+    assert st["state"] == "error" and st["error"]
+
+
+def test_log_shows_only_errors_of_the_last_launch(tmp_path):
+    ws = Workspace(tmp_path)
+    run = tmp_path / "runs" / "r"
+    run.mkdir(parents=True)
+    (run / "train.log").write_text("line\n")
+    (run / "console.log").write_text("=== 1 cmd\nTraceback (most recent call last):\nValueError: old\n"
+                                     "=== 2 cmd\nnormal output\n")
+    assert ws.run_log("r") == ["line"]
+    with open(run / "console.log", "a") as fh:
+        fh.write("Traceback (most recent call last):\n  File x\nKeyError: new\n")
+    assert ws.run_log("r")[-1] == "KeyError: new" and "ValueError: old" not in ws.run_log("r")
+
+
+def test_start_validates_and_resume_uses_the_runs_own_config(tmp_path):
+    from hexzero.gui.services import TrainingManager
+    ws = Workspace(tmp_path)
+    tm = TrainingManager(ws)
+    with pytest.raises(ServiceError, match="invalid configuration"):
+        tm.start(None, "x", False, ["mcts.no_such_key=1"])
+    with pytest.raises(ServiceError, match="no checkpoint"):
+        tm.start(None, "x", True, [])
+    assert not (tmp_path / "runs" / "x" / "status.json").exists()
+
+
+def test_pipeline_refuses_resume_with_a_different_network(tmp_path):
+    base = [f"runs_dir={tmp_path.as_posix()}", "run_name=r", "train.iterations=1", *TINY, "eval.every=0"]
+    AlphaZeroPipeline(load_config(None, base)).run()
+    with pytest.raises(ValueError, match="cannot resume"):
+        AlphaZeroPipeline(load_config(None, [*base, "model.channels=16"]), resume=True)
+
+
+def test_kill_ends_a_training_run_with_all_its_workers(tmp_path):
+    psutil = pytest.importorskip("psutil")
+    from hexzero.gui.services import TrainingManager
+    ws = Workspace(tmp_path)
+    tm = TrainingManager(ws)
+    slow = [*TINY, "selfplay.num_workers=2", "selfplay.games_per_iteration=400", "train.iterations=50"]
+    info = tm.start(None, "k", False, slow)
+    run = tmp_path / "runs" / "k"
+    assert ws.run_status(run)["state"] == "running"  # visible at once ("launching")
+    assert [r["name"] for r in ws.runs()] == ["k"]
+    parent = psutil.Process(info["pid"])
+    workers = []
+    for _ in range(600):  # wait until the pipeline runs self-play on its worker processes
+        st = ws.run_status(run)
+        assert st["state"] == "running", (st, ws.run_log("k"))
+        workers = [p for p in parent.children(recursive=True) if "resource_tracker" not in " ".join(p.cmdline())]
+        if st.get("phase") == "self-play" and len(workers) >= 2:
+            break
+        time.sleep(0.1)
+    assert st.get("phase") == "self-play" and workers, st
+    res = tm.stop("k", force=True)
+    assert res["killed"] == info["pid"]
+    assert not parent.is_running() or parent.status() == psutil.STATUS_ZOMBIE
+    gone, alive = psutil.wait_procs(workers, timeout=5)
+    assert not alive
+    st = ws.run_status(run)
+    assert st["state"] == "stopped" and st["killed"]
+    time.sleep(0.3)  # the watcher thread must not overwrite the final status
+    assert ws.run_status(run)["state"] == "stopped"
+    # killing again is harmless and a stopped run can be "stopped" no further
+    assert tm.stop("k", force=True)["killed"] is None
+    with pytest.raises(ServiceError):
+        tm.stop("k", force=False)

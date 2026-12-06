@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -21,7 +23,7 @@ import numpy as np
 import torch
 
 from ..arena import MatchResult, Player, play_match
-from ..config import MCTSConfig, ModelConfig, config_from_dict
+from ..config import MCTSConfig, ModelConfig, config_from_dict, load_config
 from ..evaluator import NeuralEvaluator, RolloutEvaluator
 from ..game import HexState
 from ..mcts import MCTS
@@ -79,15 +81,45 @@ def _tail(path: Path, lines: int) -> list[str]:
     return data.splitlines()[-lines:]
 
 
-def _pid_alive(pid: int | None) -> bool:
-    if not pid:
+def _training_process(status: dict):
+    """The live process recorded in a run's status file, or None if it no longer exists.
+
+    Guards against PID reuse (e.g. after a reboot): the process must have been created
+    before the run wrote its start time."""
+    pid = status.get("pid")
+    if not pid or psutil is None:
+        return None
+    try:
+        proc = psutil.Process(int(pid))
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return None
+        started = status.get("started")
+        if started is not None and proc.create_time() > float(started) + 2.0:
+            return None
+        return proc
+    except (psutil.Error, ValueError, TypeError):
+        return None
+
+
+def _pid_alive(status: dict) -> bool:
+    if not status.get("pid"):
         return False
-    if psutil is not None:
-        try:
-            return psutil.Process(pid).is_running() and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
-        except psutil.Error:
-            return False
-    return True  # unknown without psutil: trust status.json
+    if psutil is None:
+        return True  # unknown without psutil: trust status.json
+    return _training_process(status) is not None
+
+
+def _console_errors(path: Path) -> list[str]:
+    """The traceback (if any) printed to console.log by the most recent launch."""
+    lines = _tail(path, 400)
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith("=== "):  # header written at every launch
+            lines = lines[i + 1:]
+            break
+    for i, ln in enumerate(lines):
+        if ln.startswith("Traceback") or ln.startswith("error:"):
+            return lines[i:]
+    return []
 
 
 def _jsonable(value: Any) -> Any:
@@ -144,8 +176,13 @@ class Workspace:
     def run_status(self, run: Path) -> dict:
         status = _read_json(run / STATUS_FILE, {}) or {}
         state = status.get("state", "unknown")
-        if state == "running" and not _pid_alive(status.get("pid")):
-            state = "interrupted"
+        if state == "running" and not _pid_alive(status):
+            if status.get("phase") == "launching":
+                state = "error"
+                status.setdefault("error", "the training process exited during start-up (see the log)")
+            else:
+                state = "interrupted"  # crashed, killed outside the GUI, or the machine restarted
+            status["phase"] = ""
         if state == "unknown":  # run created before status files existed
             metrics = _read_jsonl(run / "metrics.jsonl")
             cfg = _read_json(run / "config.json", {}) or {}
@@ -205,10 +242,8 @@ class Workspace:
     def run_log(self, name: str, lines: int = 200) -> list[str]:
         run = self.run_dir(name)
         log = _tail(run / "train.log", lines)
-        console = [ln for ln in _tail(run / "console.log", lines)
-                   if "Traceback" in ln or "Error" in ln or ln.startswith(" ")]
-        return log + (["", "--- console errors ---", *console] if console and any("Error" in c for c in console)
-                      else [])
+        errors = _console_errors(run / "console.log")
+        return log + (["", "--- error output of the last launch (console.log) ---", *errors] if errors else [])
 
     # ----------------------------------------------------------- checkpoints
     def checkpoint_info(self, path: Path) -> dict:
@@ -285,6 +320,7 @@ class TrainingProcess:
     process: subprocess.Popen
     started: float
     command: list[str]
+    killed: bool = False
 
 
 class TrainingManager:
@@ -293,70 +329,122 @@ class TrainingManager:
     def __init__(self, ws: Workspace):
         self.ws = ws
         self.procs: dict[str, TrainingProcess] = {}
+        self._lock = threading.Lock()
+
+    def _launched_alive(self, run_name: str) -> bool:
+        p = self.procs.get(run_name)
+        return p is not None and p.process.poll() is None
 
     def start(self, config: str | None, run_name: str, resume: bool, overrides: list[str]) -> dict:
         run = self.ws.run_dir(run_name)
-        status = self.ws.run_status(run) if run.exists() else {}
-        if status.get("state") == "running":
-            raise ServiceError(f"run {run_name!r} is already running", 409)
-        if (run / "checkpoints" / "latest.pt").exists() and not resume:
-            raise ServiceError(f"run {run_name!r} already exists: enable 'resume' or choose another name", 409)
-        cmd = [sys.executable, "-m", "hexzero", "train"]
-        if config:
-            cmd += ["--config", str(self.ws.resolve(config))]
-        for item in [f"run_name={run_name}", f"runs_dir={self.ws.runs_dir.as_posix()}", *overrides]:
-            item = item.strip()
-            if item:
+        with self._lock:
+            status = self.ws.run_status(run) if run.exists() else {}
+            if status.get("state") in ("running", "active") or self._launched_alive(run_name):
+                raise ServiceError(f"run {run_name!r} is already running", 409)
+            if (run / "checkpoints" / "latest.pt").exists() and not resume:
+                raise ServiceError(f"run {run_name!r} already exists: enable 'resume' or choose another name", 409)
+            if resume and not (run / "checkpoints" / "latest.pt").exists():
+                raise ServiceError(f"run {run_name!r} has no checkpoint to resume from", 409)
+            items = [s.strip() for s in [f"run_name={run_name}", f"runs_dir={self.ws.runs_dir.as_posix()}",
+                                         *overrides] if s.strip()]
+            for item in items:
                 if "=" not in item:
                     raise ServiceError(f"override must look like section.key=value: {item!r}")
+            # A resumed run continues from its own stored configuration (overrides on top), not from
+            # whichever template happens to be selected: hidden settings such as the network shape
+            # must match the checkpoint.
+            base = run / "config.json" if resume and (run / "config.json").exists() else (
+                self.ws.resolve(config) if config else None)
+            try:  # validate here so that mistakes are reported at once instead of in a log file
+                cfg = load_config(base, items)
+            except Exception as exc:
+                raise ServiceError(f"invalid configuration: {exc}") from exc
+            cmd = [sys.executable, "-m", "hexzero", "train"]
+            if base is not None:
+                cmd += ["--config", str(base)]
+            for item in items:
                 cmd += ["--set", item]
-        if resume:
-            cmd.append("--resume")
-        run.mkdir(parents=True, exist_ok=True)
-        console = open(run / "console.log", "a", encoding="utf-8")
-        console.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(cmd)}\n")
-        console.flush()
-        kwargs: dict[str, Any] = {}
-        if sys.platform == "win32":
-            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-        else:
-            kwargs["start_new_session"] = True
-        proc = subprocess.Popen(cmd, cwd=self.ws.root, stdout=console, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, **kwargs)
-        console.close()
-        self.procs[run_name] = TrainingProcess(run_name, proc, time.time(), cmd)
+            if resume:
+                cmd.append("--resume")
+            run.mkdir(parents=True, exist_ok=True)
+            (run / STOP_FILE).unlink(missing_ok=True)
+            if not resume:  # lets the GUI list and monitor the run from the first second
+                write_json_atomic(run / "config.json", cfg.to_dict())
+            console = open(run / "console.log", "a", encoding="utf-8")
+            console.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(cmd)}\n")
+            console.flush()
+            kwargs: dict[str, Any] = {}
+            if sys.platform == "win32":
+                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+            else:
+                kwargs["start_new_session"] = True  # own process group: kill reaches every worker
+            env = os.environ.copy()
+            env["PYTHONUNBUFFERED"] = "1"
+            package_root = str(Path(__file__).resolve().parents[2])  # works with --root elsewhere too
+            env["PYTHONPATH"] = os.pathsep.join(p for p in (package_root, env.get("PYTHONPATH")) if p)
+            try:
+                proc = subprocess.Popen(cmd, cwd=self.ws.root, stdout=console, stderr=subprocess.STDOUT,
+                                        stdin=subprocess.DEVNULL, env=env, **kwargs)
+            finally:
+                console.close()
+            # Until the pipeline writes its own status (after importing torch etc.) the run is "launching".
+            metrics = _read_jsonl(run / "metrics.jsonl") if resume else []
+            write_json_atomic(run / STATUS_FILE, {
+                "run_name": run_name, "pid": proc.pid, "started": time.time(), "updated": time.time(),
+                "state": "running", "phase": "launching", "phase_started": time.time(),
+                "iterations": cfg.train.iterations, "board_size": cfg.game.board_size,
+                "iteration": metrics[-1]["iteration"] + 1 if metrics else 0})
+            entry = TrainingProcess(run_name, proc, time.time(), cmd)
+            self.procs[run_name] = entry
+        threading.Thread(target=self._watch, args=(run, entry), daemon=True, name=f"watch-{run_name}").start()
         return {"run": run_name, "pid": proc.pid, "command": cmd}
+
+    def _watch(self, run: Path, entry: TrainingProcess) -> None:
+        """Reap the process when it ends; record a crash that the pipeline could not report itself."""
+        code = entry.process.wait()
+        if entry.killed:
+            return  # stop() writes the final status
+        status = _read_json(run / STATUS_FILE, {}) or {}
+        if status.get("pid") == entry.process.pid and status.get("state") == "running":
+            errors = _console_errors(run / "console.log")
+            status.update({"state": "error", "phase": "", "updated": time.time(),
+                           "error": (errors[-1] if errors else f"the training process exited with code {code}")})
+            write_json_atomic(run / STATUS_FILE, status)
 
     def stop(self, run_name: str, force: bool = False) -> dict:
         run = self.ws.run_dir(run_name)
+        status = _read_json(run / STATUS_FILE, {}) or {}
         if not force:
+            if status.get("state") != "running" or not _pid_alive(status):
+                raise ServiceError("this run is not running", 409)
             (run / STOP_FILE).touch()
             return {"run": run_name, "stopping": "after the current iteration"}
-        pid = None
-        if run_name in self.procs:
-            pid = self.procs[run_name].process.pid
-        else:
-            pid = (self.ws.run_status(run) or {}).get("pid")
-        if not pid:
-            raise ServiceError("no process known for this run", 404)
         if psutil is None:
-            raise ServiceError("force stop needs the 'psutil' package", 500)
-        try:
-            proc = psutil.Process(pid)
-            cmdline = " ".join(proc.cmdline())
-            if "hexzero" not in cmdline or "train" not in cmdline:
-                raise ServiceError("process is not a hexzero training run; refusing to kill it", 409)
-            for child in proc.children(recursive=True):
-                child.kill()
-            proc.kill()
-        except psutil.NoSuchProcess:
-            pass
+            raise ServiceError("kill needs the 'psutil' package (pip install psutil)", 500)
+        proc = _training_process(status) if status.get("state") == "running" else None
+        launched = self.procs.get(run_name)
+        if proc is None and launched is not None and launched.process.poll() is None:
+            try:  # launched by this GUI but the status file is not (yet) ours
+                proc = psutil.Process(launched.process.pid)
+            except psutil.Error:
+                proc = None
+        killed = None
+        if proc is not None:
+            killed = proc.pid
+            if launched is not None and launched.process.pid == proc.pid:
+                launched.killed = True
+            _kill_tree(proc)
+            if launched is not None and launched.process.pid == proc.pid:
+                try:
+                    launched.process.wait(timeout=5)  # reap: no zombie, no stale "running"
+                except subprocess.TimeoutExpired:
+                    pass
         (run / STOP_FILE).unlink(missing_ok=True)
-        status = _read_json(run / STATUS_FILE, {}) or {}
+        status = _read_json(run / STATUS_FILE, {}) or {}  # re-read: the process may have written it
         if status:
-            status.update({"state": "stopped", "phase": "", "updated": time.time()})
+            status.update({"state": "stopped", "phase": "", "updated": time.time(), "killed": True})
             write_json_atomic(run / STATUS_FILE, status)
-        return {"run": run_name, "killed": pid}
+        return {"run": run_name, "killed": killed}
 
     def processes(self) -> list[dict]:
         out = []
@@ -365,6 +453,38 @@ class TrainingManager:
             out.append({"run": name, "pid": p.process.pid, "started": p.started,
                         "running": code is None, "exit_code": code})
         return out
+
+
+def _kill_tree(proc) -> None:
+    """Kill a training process and all its workers, and wait until they are gone.
+
+    The parent is frozen first so that its process pool cannot replace killed workers or
+    write a misleading status file in between."""
+    try:
+        procs = [proc]
+        try:
+            proc.suspend()
+        except psutil.Error:
+            pass
+        procs += proc.children(recursive=True)
+        if os.name == "posix":
+            try:  # runs launched by the GUI lead their own process group
+                if os.getpgid(proc.pid) == proc.pid:
+                    os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        for p in reversed(procs):  # workers first, the (frozen) parent last
+            try:
+                p.kill()
+            except psutil.NoSuchProcess:
+                pass
+        _, alive = psutil.wait_procs(procs, timeout=5)
+        if alive:
+            raise ServiceError(f"could not kill process(es) {[p.pid for p in alive]}", 500)
+    except psutil.NoSuchProcess:
+        pass
+    except psutil.AccessDenied as exc:
+        raise ServiceError(f"not allowed to kill process {exc.pid}", 403) from exc
 
 
 # ===================================================================== analysis
