@@ -1,0 +1,38 @@
+# AlphaZero on a 7x7 Hex board. Tuned for a multi-core CPU (one iteration ~1 minute on 8 cores).
+run_name = "hex7"
+seed = 0
+
+[game]
+board_size = 7
+
+[model]
+channels = 48
+blocks = 5
+
+[mcts]
+num_simulations = 160
+fast_simulations = 32
+full_search_prob = 0.25
+dirichlet_alpha = 0.3
+leaf_batch_size = 8
+
+[selfplay]
+games_per_iteration = 128
+concurrent_games = 16
+num_workers = -1
+temperature_moves = 8
+
+[train]
+iterations = 150
+batch_size = 256
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 150000
+min_replay_size = 2048
+sample_reuse = 4.0
+
+[eval]
+every = 5
+games = 40
+simulations = 100
+baseline_simulations = 400

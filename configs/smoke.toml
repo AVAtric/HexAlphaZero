@@ -1,0 +1,31 @@
+# Tiny configuration to check that the whole pipeline runs (about a minute on a CPU).
+run_name = "smoke"
+tensorboard = false
+
+[game]
+board_size = 5
+
+[model]
+channels = 16
+blocks = 2
+
+[mcts]
+num_simulations = 32
+fast_simulations = 8
+
+[selfplay]
+games_per_iteration = 24
+concurrent_games = 12
+num_workers = 0
+
+[train]
+iterations = 4
+batch_size = 64
+min_replay_size = 64
+warmup_steps = 10
+
+[eval]
+every = 2
+games = 10
+simulations = 16
+baseline_simulations = 32

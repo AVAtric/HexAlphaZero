@@ -1,0 +1,35 @@
+# 11x11 (tournament size). Requires a GPU and many hours of training.
+run_name = "hex11"
+
+[game]
+board_size = 11
+
+[model]
+channels = 96
+blocks = 10
+
+[mcts]
+num_simulations = 400
+fast_simulations = 80
+full_search_prob = 0.25
+dirichlet_alpha = 0.1
+leaf_batch_size = 16
+
+[selfplay]
+games_per_iteration = 512
+concurrent_games = 256
+num_workers = 0
+temperature_moves = 16
+
+[train]
+iterations = 500
+batch_size = 1024
+lr = 2e-3
+replay_capacity = 1000000
+min_replay_size = 20000
+
+[eval]
+every = 10
+games = 50
+simulations = 400
+baseline_simulations = 1000

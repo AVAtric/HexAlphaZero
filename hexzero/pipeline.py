@@ -1,0 +1,186 @@
+"""The AlphaZero training loop: self-play -> replay buffer -> optimisation -> evaluation."""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import math
+import shutil
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .arena import Player, play_match
+from .config import Config
+from .evaluator import NeuralEvaluator, RolloutEvaluator
+from .network import HexNet, count_parameters
+from .replay_buffer import ReplayBuffer
+from .selfplay import SelfPlayEngine
+from .trainer import Trainer
+from .utils import MetricsWriter, load_checkpoint, resolve_device, save_checkpoint, seed_everything, setup_logging
+
+log = logging.getLogger("hexzero")
+
+
+class AlphaZeroPipeline:
+    def __init__(self, cfg: Config, resume: bool = False):
+        self.cfg = cfg
+        self.run_dir = cfg.run_dir
+        self.ckpt_dir = self.run_dir / "checkpoints"
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        setup_logging(self.run_dir / "train.log")
+        seed_everything(cfg.seed)
+        if cfg.torch_threads > 0:
+            torch.set_num_threads(cfg.torch_threads)
+        self.device = resolve_device(cfg.device)
+        self.rng = np.random.default_rng(cfg.seed)
+
+        self.model = HexNet(cfg.model).to(self.device)
+        self.best_model = copy.deepcopy(self.model).eval()
+        self.buffer = ReplayBuffer(cfg.train.replay_capacity, cfg.game.board_size)
+        steps_hint = cfg.train.iterations * self._expected_steps_per_iteration()
+        self.trainer = Trainer(self.model, cfg.train, self.device, steps_hint)
+        self.start_iteration = 0
+        self.best_iteration = 0
+
+        latest = self.ckpt_dir / "latest.pt"
+        if resume and latest.exists():
+            self._resume(latest)
+        elif not resume and (self.ckpt_dir / "latest.pt").exists():
+            raise FileExistsError(f"{self.run_dir} already contains a run; pass --resume or choose another run_name")
+
+        with open(self.run_dir / "config.json", "w", encoding="utf-8") as fh:
+            json.dump(cfg.to_dict(), fh, indent=2)
+        self.metrics = MetricsWriter(self.run_dir, cfg.tensorboard)
+        self.selfplay = SelfPlayEngine(cfg, self.device)
+        log.info("device=%s parameters=%s board=%dx%d run_dir=%s", self.device,
+                 f"{count_parameters(self.model):,}", cfg.game.board_size, cfg.game.board_size, self.run_dir)
+
+    # ------------------------------------------------------------ helpers
+    def _expected_steps_per_iteration(self) -> int:
+        t, sp, mc = self.cfg.train, self.cfg.selfplay, self.cfg.mcts
+        if t.steps_per_iteration > 0:
+            return t.steps_per_iteration
+        n2 = self.cfg.game.board_size ** 2
+        est_samples = sp.games_per_iteration * (0.6 * n2) * mc.full_search_prob
+        return max(1, math.ceil(est_samples * t.sample_reuse / t.batch_size))
+
+    def _resume(self, path: Path) -> None:
+        ckpt = load_checkpoint(path, self.device)
+        self.model.load_state_dict(ckpt["model"])
+        self.trainer.load_state_dict(ckpt["trainer"])
+        self.start_iteration = int(ckpt["iteration"]) + 1
+        self.best_iteration = int(ckpt.get("best_iteration", 0))
+        best_path = self.ckpt_dir / "best.pt"
+        if best_path.exists():
+            self.best_model.load_state_dict(load_checkpoint(best_path, self.device)["model"])
+        else:
+            self.best_model.load_state_dict(self.model.state_dict())
+        buffer_path = self.run_dir / "replay_buffer.npz"
+        if buffer_path.exists():
+            self.buffer.load(buffer_path)
+        log.info("resumed from %s (next iteration %d, %d samples in buffer)", path, self.start_iteration,
+                 len(self.buffer))
+
+    def _save(self, iteration: int) -> None:
+        extra = {"trainer": self.trainer.state_dict(), "best_iteration": self.best_iteration}
+        save_checkpoint(self.ckpt_dir / "latest.pt", self.model, self.cfg, iteration, extra)
+        shutil.copyfile(self.ckpt_dir / "latest.pt", self.ckpt_dir / f"iter_{iteration:04d}.pt")
+        snapshots = sorted(self.ckpt_dir.glob("iter_*.pt"))
+        for old in snapshots[: max(0, len(snapshots) - self.cfg.train.checkpoint_keep)]:
+            old.unlink()
+        self.buffer.save(self.run_dir / "replay_buffer.npz")
+
+    def _save_best(self, iteration: int) -> None:
+        self.best_model.load_state_dict(self.model.state_dict())
+        self.best_iteration = iteration
+        save_checkpoint(self.ckpt_dir / "best.pt", self.best_model, self.cfg, iteration)
+
+    # ------------------------------------------------------------ main loop
+    def run(self) -> None:
+        cfg = self.cfg
+        if self.start_iteration == 0 and not (self.ckpt_dir / "best.pt").exists():
+            self._save_best(0)
+        try:
+            for it in range(self.start_iteration, cfg.train.iterations):
+                self._iteration(it)
+        finally:
+            self.selfplay.close()
+            self.metrics.close()
+
+    def _iteration(self, it: int) -> None:
+        cfg = self.cfg
+        t0 = time.perf_counter()
+        metrics: dict[str, float] = {}
+
+        # 1) self-play with the current (or gated best) network
+        actor = self.best_model if cfg.eval.gating else self.model
+        actor.eval()
+        sp = self.selfplay.run(actor, cfg.selfplay.games_per_iteration, seed=cfg.seed * 100_003 + it)
+        self.buffer.add(sp.planes, sp.policy, sp.value, it)
+        lengths = np.asarray(sp.game_lengths) if sp.game_lengths else np.zeros(1)
+        metrics.update({
+            "selfplay/games": sp.games,
+            "selfplay/samples": len(sp.value),
+            "selfplay/avg_game_length": float(lengths.mean()),
+            "selfplay/first_player_winrate": sp.first_player_wins / max(1, sp.games),
+            "selfplay/seconds": sp.elapsed,
+            "selfplay/moves_per_sec": sp.moves / max(sp.elapsed, 1e-9),
+            "selfplay/nn_positions_per_sec": sp.nn_positions / max(sp.elapsed, 1e-9),
+            "buffer/size": len(self.buffer),
+        })
+
+        # 2) optimisation
+        t1 = time.perf_counter()
+        if len(self.buffer) >= cfg.train.min_replay_size:
+            if cfg.train.steps_per_iteration > 0:
+                steps = cfg.train.steps_per_iteration
+            else:
+                steps = max(1, math.ceil(len(sp.value) * cfg.train.sample_reuse / cfg.train.batch_size))
+            indices = None
+            if cfg.train.replay_window_iterations > 0:
+                indices = self.buffer.valid_indices(it - cfg.train.replay_window_iterations + 1)
+            train_stats = self.trainer.train(self.buffer, steps, self.rng, indices)
+            metrics.update({f"train/{k}": v for k, v in train_stats.items()})
+            metrics["train/steps"] = steps
+        metrics["train/seconds"] = time.perf_counter() - t1
+
+        # 3) evaluation / gating
+        if cfg.eval.every > 0 and (it + 1) % cfg.eval.every == 0:
+            metrics.update(self._evaluate(it))
+
+        self._save(it)
+        metrics["iteration_seconds"] = time.perf_counter() - t0
+        self.metrics.write(it, metrics)
+        log.info(
+            "iter %d | games %d samples %d len %.1f p1win %.2f | loss %.3f (pi %.3f v %.3f) lr %.2e | "
+            "%.1f mv/s | %.0fs",
+            it, sp.games, len(sp.value), metrics["selfplay/avg_game_length"],
+            metrics["selfplay/first_player_winrate"], metrics.get("train/loss", float("nan")),
+            metrics.get("train/policy_loss", float("nan")), metrics.get("train/value_loss", float("nan")),
+            metrics.get("train/lr", float("nan")), metrics["selfplay/moves_per_sec"], metrics["iteration_seconds"],
+        )
+
+    def _evaluate(self, it: int) -> dict[str, float]:
+        cfg, ev = self.cfg, self.cfg.eval
+        out: dict[str, float] = {}
+        cand = Player("candidate", NeuralEvaluator(self.model, self.device, 0), ev.simulations)
+        best = Player("best", NeuralEvaluator(self.best_model, self.device, 0), ev.simulations)
+        res = play_match(cand, best, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it)
+        log.info("eval  %s (best = iteration %d)", res.summary("candidate", "best"), self.best_iteration)
+        out["eval/vs_best_score"] = res.score
+        out["eval/vs_best_elo"] = res.elo
+        accepted = res.score >= ev.gating_threshold if ev.gating else res.score > 0.5
+        if accepted:
+            self._save_best(it)
+            log.info("eval  new best network: iteration %d", it)
+        out["eval/accepted"] = float(accepted)
+        if ev.baseline == "rollout":
+            base = Player("rollout", RolloutEvaluator(1, seed=it), ev.baseline_simulations)
+            res_b = play_match(cand, base, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it + 1)
+            log.info("eval  %s", res_b.summary("candidate", f"mcts-rollout-{ev.baseline_simulations}"))
+            out["eval/vs_rollout_score"] = res_b.score
+            out["eval/vs_rollout_elo"] = res_b.elo
+        return out

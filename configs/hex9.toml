@@ -1,0 +1,34 @@
+# 9x9 board: bigger network and search. A GPU is recommended (selfplay.num_workers = -1 picks in-process batching).
+run_name = "hex9"
+
+[game]
+board_size = 9
+
+[model]
+channels = 64
+blocks = 8
+
+[mcts]
+num_simulations = 300
+fast_simulations = 64
+full_search_prob = 0.25
+dirichlet_alpha = 0.15
+leaf_batch_size = 16
+
+[selfplay]
+games_per_iteration = 256
+concurrent_games = 32
+temperature_moves = 12
+
+[train]
+iterations = 300
+batch_size = 512
+lr = 2e-3
+replay_capacity = 500000
+min_replay_size = 8192
+
+[eval]
+every = 10
+games = 50
+simulations = 200
+baseline_simulations = 800

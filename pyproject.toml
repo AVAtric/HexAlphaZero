@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hexzero"
+version = "1.0.0"
+description = "AlphaZero for the board game Hex"
+requires-python = ">=3.11"
+dependencies = ["torch>=2.1", "numpy>=1.24"]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+dev = ["pytest"]
+
+[project.scripts]
+hexzero = "hexzero.cli:main"
+
+[tool.setuptools]
+packages = ["hexzero"]
+py-modules = ["hex_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -31,7 +31,7 @@ class HexPosition (object):
         self.player = 1
         self.winner = 0
         #attributes storing the history
-        self.history = [board]
+        self.history = [[row[:] for row in board]]
     def reset (self):
         """
         This method resets the hex board. All stones are removed from the board and the history is cleared.
@@ -39,7 +39,7 @@ class HexPosition (object):
         self.board = [[0 for x in range(self.size)] for y in range(self.size)]
         self.player = 1
         self.winner = 0
-        self.history = []
+        self.history = [[row[:] for row in self.board]]
     def move (self, coordinates):
         """
         This method enacts a move.

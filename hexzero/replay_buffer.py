@@ -1,0 +1,98 @@
+"""Ring-buffer replay memory with symmetry augmentation and on-disk persistence."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import torch
+
+
+class ReplayBuffer:
+    """Stores canonical training samples.
+
+    * ``planes``: ``(2, n, n)`` int8 (own / opponent stones, canonical orientation)
+    * ``policy``: ``(n*n,)`` float32 MCTS visit distribution (canonical indices)
+    * ``value``:  float32 target from the perspective of the player to move
+    * ``iteration``: int32 self-play iteration that produced the sample
+    """
+
+    def __init__(self, capacity: int, board_size: int):
+        self.capacity = capacity
+        self.board_size = board_size
+        n = board_size
+        self.planes = np.zeros((capacity, 2, n, n), dtype=np.int8)
+        self.policy = np.zeros((capacity, n * n), dtype=np.float32)
+        self.value = np.zeros(capacity, dtype=np.float32)
+        self.iteration = np.full(capacity, -1, dtype=np.int32)
+        self.size = 0
+        self.pos = 0
+        self.total_added = 0
+
+    def __len__(self) -> int:
+        return self.size
+
+    def add(self, planes: np.ndarray, policy: np.ndarray, value: np.ndarray, iteration: int) -> None:
+        count = len(value)
+        if count == 0:
+            return
+        self.total_added += count
+        if count > self.capacity:  # keep only the newest samples
+            planes, policy, value = planes[-self.capacity:], policy[-self.capacity:], value[-self.capacity:]
+            count = self.capacity
+        idx = (self.pos + np.arange(count)) % self.capacity
+        self.planes[idx] = planes
+        self.policy[idx] = policy
+        self.value[idx] = value
+        self.iteration[idx] = iteration
+        self.pos = int((self.pos + count) % self.capacity)
+        self.size = min(self.size + count, self.capacity)
+
+    def valid_indices(self, min_iteration: int | None = None) -> np.ndarray:
+        idx = np.arange(self.size)
+        if min_iteration is not None:
+            idx = idx[self.iteration[: self.size] >= min_iteration]
+        return idx
+
+    def sample(self, batch_size: int, rng: np.random.Generator, augment: bool = True,
+               indices: np.ndarray | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        pool = indices if indices is not None else np.arange(self.size)
+        pick = pool[rng.integers(0, len(pool), size=batch_size)]
+        planes = self.planes[pick]
+        policy = self.policy[pick]
+        value = self.value[pick]
+        if augment:
+            # 180-degree rotation keeps every edge assignment; it reverses the flat index order.
+            flip = rng.random(batch_size) < 0.5
+            if flip.any():
+                planes = planes.copy()
+                policy = policy.copy()
+                planes[flip] = planes[flip][:, :, ::-1, ::-1]
+                policy[flip] = policy[flip][:, ::-1]
+        return (torch.from_numpy(np.ascontiguousarray(planes)),
+                torch.from_numpy(np.ascontiguousarray(policy)),
+                torch.from_numpy(value.copy()))
+
+    # ------------------------------------------------------------ persistence
+    def save(self, path: str | Path) -> None:
+        path = Path(path)
+        tmp = path.with_name(path.name + ".tmp.npz")
+        order = (np.arange(self.size) + (self.pos if self.size == self.capacity else 0)) % self.capacity
+        np.savez_compressed(tmp, planes=self.planes[order], policy=self.policy[order],
+                            value=self.value[order], iteration=self.iteration[order],
+                            total_added=np.int64(self.total_added), board_size=np.int64(self.board_size))
+        tmp.replace(path)
+
+    def load(self, path: str | Path) -> None:
+        with np.load(path) as data:
+            if int(data["board_size"]) != self.board_size:
+                raise ValueError("replay buffer board size mismatch")
+            self.size = self.pos = 0
+            count = len(data["value"])
+            keep = slice(max(0, count - self.capacity), count)
+            iters = data["iteration"][keep]
+            planes, policy, value = data["planes"][keep], data["policy"][keep], data["value"][keep]
+            n = len(value)
+            self.planes[:n], self.policy[:n], self.value[:n], self.iteration[:n] = planes, policy, value, iters
+            self.size = n
+            self.pos = n % self.capacity
+            self.total_added = int(data["total_added"])
