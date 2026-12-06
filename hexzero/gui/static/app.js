@@ -173,7 +173,7 @@ function jobSummaryHtml(j) {
 
 // =================================================================== TRAINING
 views.training = (() => {
-  let selected = null, lastMetricsLen = -1, logPoll, runPoll;
+  let selected = null, lastMetricsLen = -1, logPoll, runPoll, monitorDeviceRun = null;
   const fieldMap = [
     ["tr-size", "game", "board_size"], ["tr-iters", "train", "iterations"], ["tr-blocks", "model", "blocks"],
     ["tr-channels", "model", "channels"], ["tr-sims", "mcts", "num_simulations"], ["tr-fast", "mcts", "fast_simulations"],
@@ -295,13 +295,15 @@ views.training = (() => {
     };
     $("mon-status").innerHTML = `<span class="pill ${state}">${state}</span> ${running && st.phase ? "phase: <b>" + esc(st.phase) + "</b>" + phaseFor : ""}
       ${running && st.phase !== "launching" ? ` - iteration ${Math.min(total, (st.iteration ?? done) + 1)} of ${total} - ETA ${duration(avg * (total - done))}` : ""}
-      ${running && st.stop_requested ? " - <b>stops after this iteration</b>" : ""} ${notes[state] ? " - " + notes[state] : ""}
+      ${running && st.stop_requested && !d.pending_device ? " - <b>stops after this iteration</b>" : ""} ${notes[state] ? " - " + notes[state] : ""}
       ${st.legacy && state === "active" ? " - started by an older HexZero version: monitoring only (update and resume it to control it here)" : ""}`;
     $("mon-bar").style.width = `${100 * Math.min(1, done / total)}%`;
     const evals = metrics.filter(m => m["eval/vs_best_score"] !== undefined), ev = evals[evals.length - 1] || {};
     $("mon-stats").innerHTML = [
       stat("Iteration", `${done} / ${total}`), stat("Board", `${d.config.game.board_size}x${d.config.game.board_size}`),
       stat("Network", `${d.config.model.blocks}x${d.config.model.channels}`), stat("Avg iteration", duration(avg)),
+      stat("Device", running && st.device ? esc(st.device) + (st.selfplay_workers ? ` <span class="muted">+ ${st.selfplay_workers} CPU self-play workers</span>` : "")
+        : esc(d.config.device || "auto")),
       stat("Policy loss", fmt(last["train/policy_loss"])), stat("Value loss", fmt(last["train/value_loss"])),
       stat("vs best", pct(ev["eval/vs_best_score"])), stat("vs rollout", pct(ev["eval/vs_rollout_score"])),
       stat("Buffer", last["buffer/size"] !== undefined ? last["buffer/size"].toLocaleString() : "-"),
@@ -309,6 +311,13 @@ views.training = (() => {
     ].join("");
     $("mon-stop").disabled = !running || st.stop_requested;
     $("mon-kill").disabled = !running;
+    const canSwitch = running && st.phase !== "launching" && !d.pending_device;
+    $("mon-device").disabled = $("mon-switch").disabled = !canSwitch;
+    if (name !== monitorDeviceRun || !canSwitch) {  // do not overwrite a choice the user is making
+      monitorDeviceRun = name;
+      $("mon-device").value = d.pending_device || (st.device || d.config.device || "auto").split(":")[0];
+    }
+    if (d.pending_device) $("mon-status").innerHTML += ` - <b>continues on ${esc(d.pending_device)} after this iteration</b>`;
     if (metrics.length !== lastMetricsLen) { lastMetricsLen = metrics.length; renderCharts(metrics); }
   }
 
@@ -339,6 +348,13 @@ views.training = (() => {
           try { await api.post(`/api/train/${encodeURIComponent(selected)}/stop`, { force: false }); toast("The run stops after the current iteration."); }
           catch (e) { toast(e.message, true); }
           refreshRuns(); updateMonitor();
+        };
+        $("mon-switch").onclick = async () => {
+          const name = selected, device = $("mon-device").value;
+          if (!confirm(`Continue "${name}" on ${device}? The run finishes its current iteration, stops and resumes on ${device} (keep the GUI open until then).`)) return;
+          try { await api.post(`/api/train/${encodeURIComponent(name)}/device`, { device }); toast(`"${name}" continues on ${device} after this iteration.`); }
+          catch (e) { toast(e.message, true); }
+          updateMonitor();
         };
         $("mon-kill").onclick = async () => {
           const name = selected;
@@ -629,6 +645,8 @@ views.arena = (() => {
         opts.push(["rollout", "MCTS rollout"], ["random", "Random"]);
         const checked = new Set([...document.querySelectorAll("#to-players input:checked")].map(i => i.value));
         $("to-players").innerHTML = opts.map(([v, l]) => `<label class="check"><input type="checkbox" value="${esc(v)}" ${checked.has(v) ? "checked" : ""}> ${esc(l)}</label>`).join("");
+        // the board size follows the ticked networks
+        $("to-players").onchange = () => sizeFromPlayers([...document.querySelectorAll("#to-players input:checked")].map(i => i.value), "to-size");
       });
       poll.start();
     },
@@ -789,6 +807,7 @@ views.games = (() => {
 
   function onKey(ev) {
     if (currentView !== "games" || ["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName) && ev.target.type !== "range") return;
+    if ((ev.key === " " || ev.key === "Enter") && ["BUTTON", "A"].includes(ev.target.tagName)) return;  // the button handles it
     if (ev.key === "ArrowLeft") { setPly(r.ply - 1); ev.preventDefault(); }
     else if (ev.key === "ArrowRight") { setPly(r.ply + 1); ev.preventDefault(); }
     else if (ev.key === "Home") setPly(0);
@@ -948,6 +967,18 @@ views.analysis = (() => {
 window.addEventListener("hashchange", route);
 api.get("/api/info").then(i => {
   $("sysinfo").innerHTML = `v${esc(i.version)} - torch ${esc(i.torch)}<br>${i.cuda ? "CUDA GPU" : i.mps ? "Apple GPU (MPS)" : "CPU only"}`;
+  store.devices = i.devices || ["cpu"];
+  // devices this machine does not have cannot be chosen anywhere
+  document.querySelectorAll("#sys-device option, select.device-select option").forEach(o => {
+    o.disabled = o.value !== "auto" && !store.devices.includes(o.value);
+  });
+  const sel = $("sys-device");
+  sel.value = i.analysis_device;
+  sel.onchange = async () => {
+    try { await api.post("/api/settings/device", { device: sel.value }); toast(`Play and analysis now run on ${sel.value}`); }
+    catch (e) { toast(e.message, true); sel.value = i.analysis_device; return; }
+    i.analysis_device = sel.value;
+  };
 }).catch(() => {});
 refreshCheckpoints().then(route);
 })();

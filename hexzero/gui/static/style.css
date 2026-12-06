@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;  /* native controls (dropdowns, spinners, scrollbars) in dark mode, also in Firefox */
   --bg: #0e1016;
   --panel: #161a23;
   --panel-2: #1d2230;
@@ -48,6 +49,9 @@ header p { margin: 0; }
 #sidebar a:hover { background: var(--panel-2); }
 #sidebar a.active { background: var(--panel-2); color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .sidebar-foot { margin-top: auto; color: var(--muted); font-size: 11px; padding: 8px; }
+.sidebar-foot label { font-size: 11px; margin-bottom: 8px; }
+.sidebar-foot select { padding: 4px 6px; font-size: 12px; margin-top: 3px; }
+#mon-device { width: auto; padding: 5px 8px; }
 
 main { flex: 1; overflow: auto; padding: 24px 28px; min-width: 0; }
 .view { display: none; }
@@ -146,8 +150,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .hex { fill: var(--cell); stroke: var(--bg); stroke-width: 1.5; transition: fill .12s; }
 .cell.clickable { cursor: pointer; }
 .cell.clickable:hover .hex { fill: var(--cell-hover); }
-.stone-x { fill: url(#gx); }
-.stone-o { fill: url(#go); }
+/* stone fills are set per board in hexboard.js (unique gradient ids) */
 .last-mark { fill: none; stroke: #fff; stroke-width: 2.2; opacity: .9; }
 .win-mark { fill: none; stroke: #ffd166; stroke-width: 2.5; }
 .coord { fill: var(--muted); font-size: 11px; text-anchor: middle; dominant-baseline: central; }

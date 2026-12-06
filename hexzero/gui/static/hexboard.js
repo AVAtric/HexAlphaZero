@@ -71,8 +71,13 @@ function divergingColour(v) {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
+let boardCounter = 0;
+
 class HexBoard {
   constructor(container, size, opts = {}) {
+    // Gradient ids must be unique per board: url(#id) resolves to the first element with that id in
+    // the document, and Firefox does not paint a gradient that lives in a hidden (display: none) view.
+    this.uid = ++boardCounter;
     this.container = typeof container === "string" ? document.getElementById(container) : container;
     this.opts = Object.assign({ coords: true, onClick: null, onHover: null, radius: 26 }, opts);
     this.setSize(size);
@@ -105,7 +110,10 @@ class HexBoard {
     const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}` }, this.container);
     this.svg = svg;
     const defs = svgEl("defs", {}, svg);
-    for (const [id, a, b] of [["gx", "#ff7a7e", "#c22f35"], ["go", "#7db5ff", "#1f63c9"]]) {
+    this.stoneFill = {};
+    for (const [player, a, b] of [[1, "#ff7a7e", "#c22f35"], [-1, "#7db5ff", "#1f63c9"]]) {
+      const id = `hexboard${this.uid}-${player === 1 ? "x" : "o"}`;
+      this.stoneFill[player] = `url(#${id}) ${b}`;  // solid colour as fallback paint
       const g = svgEl("radialGradient", { id, cx: "35%", cy: "30%", r: "75%" }, defs);
       svgEl("stop", { offset: "0%", "stop-color": a }, g);
       svgEl("stop", { offset: "100%", "stop-color": b }, g);
@@ -181,7 +189,9 @@ class HexBoard {
       const ghost = v === 0 && pvIndex.has(idx);
       const ghostPlayer = ghost ? (state.toPlay || 1) * (pvIndex.get(idx) % 2 === 0 ? 1 : -1) : 0;
       cell.stone.setAttribute("visibility", v || ghost ? "visible" : "hidden");
-      cell.stone.setAttribute("class", (v || ghostPlayer) === 1 ? "stone-x" : "stone-o");
+      const stonePlayer = (v || ghostPlayer) === 1 ? 1 : -1;
+      cell.stone.setAttribute("class", stonePlayer === 1 ? "stone-x" : "stone-o");
+      cell.stone.setAttribute("fill", this.stoneFill[stonePlayer]);
       cell.stone.style.opacity = ghost ? "0.42" : "";
       cell.mark.setAttribute("visibility", idx === state.last && v ? "visible" : "hidden");
       cell.ring.setAttribute("visibility", chain.has(idx) ? "visible" : "hidden");

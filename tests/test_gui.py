@@ -238,3 +238,46 @@ def test_elo_interval_is_informative_for_perfect_scores():
     assert lo < 0 < hi and abs(lo + hi) < 1e-6
     lo, hi = MatchResult(wins=0, losses=40).elo_ci95()
     assert lo == -1200 or lo < -600 and hi < -200
+
+
+def test_analysis_device_can_be_changed(project):
+    from hexzero.gui.services import available_devices
+    an = Analyzer(Workspace(project))
+    assert an.device == "cpu"
+    for dev in available_devices():
+        assert an.set_device(dev) == {"device": dev}
+        a = an.analyse("runs/tiny/checkpoints/best.pt", 4, [], 10, seed=0)
+        assert 0 <= a["best"] < 16
+    with pytest.raises(ServiceError):
+        an.set_device("tpu")
+    with pytest.raises(ServiceError):
+        an.set_device("auto")
+
+
+def test_switch_device_of_a_running_run(tmp_path):
+    from hexzero.gui.services import TrainingManager, available_devices
+    ws = Workspace(tmp_path)
+    tm = TrainingManager(ws)
+    with pytest.raises(ServiceError):
+        tm.switch_device("nothing", "cpu")
+    target = available_devices()[-1]  # mps on Apple silicon, cuda on a GPU machine, else cpu
+    tm.start(None, "sw", False, [*TINY, "device=cpu", "train.iterations=30", "selfplay.games_per_iteration=60"])
+    run = tmp_path / "runs" / "sw"
+    for _ in range(600):
+        st = ws.run_status(run)
+        if st.get("phase") not in (None, "launching"):
+            break
+        time.sleep(0.1)
+    assert st["device"] == "cpu"
+    tm.switch_device("sw", target)
+    for _ in range(1200):  # stops after the iteration, then resumes on the new device
+        st = ws.run_status(run)
+        if st.get("device", "").startswith(target) and st["state"] == "running" and "sw" not in tm.pending_device:
+            break
+        time.sleep(0.1)
+    try:
+        assert st["state"] == "running" and st["device"].startswith(target), st
+        assert json.loads((run / "config.json").read_text())["device"] == target
+    finally:
+        tm.stop("sw", force=True)
+    assert ws.run_status(run)["state"] == "stopped"

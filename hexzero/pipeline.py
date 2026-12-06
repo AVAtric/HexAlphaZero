@@ -154,7 +154,8 @@ class AlphaZeroPipeline:
         stop_file.unlink(missing_ok=True)
         self._status_data = {"run_name": cfg.run_name, "pid": os.getpid(), "started": time.time(),
                              "iterations": cfg.train.iterations, "board_size": cfg.game.board_size,
-                             "start_iteration": self.start_iteration}
+                             "start_iteration": self.start_iteration, "device": str(self.device),
+                             "selfplay_workers": self.selfplay.workers}
         self._status("running", "starting", self.start_iteration)
         restore = self._install_signal_handlers()
         if self.start_iteration == 0 and not (self.ckpt_dir / "best.pt").exists():

@@ -14,6 +14,13 @@ function niceTicks(min, max, count = 5, integer = false) {
   return ticks;
 }
 
+/** Axis tick label: as short as possible ("1" rather than "1.000"). */
+function tickFmt(v) {
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e5)) return v.toExponential(1);
+  return String(+v.toPrecision(6));
+}
+
 function fmt(v) {
   if (v === null || v === undefined || !isFinite(v)) return "-";
   const a = Math.abs(v);
@@ -49,7 +56,7 @@ function lineChart(container, series, opts = {}) {
   const ax = svgEl("g", { class: "axis" }, svg);
   for (const t of yt) {
     svgEl("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "gridline" }, ax);
-    svgEl("text", { x: m.l - 6, y: Y(t) + 3, "text-anchor": "end" }, ax).textContent = fmt(t);
+    svgEl("text", { x: m.l - 6, y: Y(t) + 3, "text-anchor": "end" }, ax).textContent = tickFmt(t);
   }
   const intX = all.every(p => Number.isInteger(p[0]));
   for (const t of niceTicks(xMin, xMax, 6, intX)) {

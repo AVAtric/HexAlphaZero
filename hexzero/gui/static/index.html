@@ -19,7 +19,11 @@
   <a href="#arena" data-view="arena">Arena</a>
   <a href="#games" data-view="games">Game review</a>
   <a href="#analysis" data-view="analysis">Analysis</a>
-  <div class="sidebar-foot" id="sysinfo"></div>
+  <div class="sidebar-foot">
+    <label title="Device for Play, Analysis, Game review and Arena (training has its own setting)">Play / analysis device
+      <select id="sys-device"><option value="cpu">cpu</option><option value="mps">mps</option><option value="cuda">cuda</option></select></label>
+    <div id="sysinfo"></div>
+  </div>
 </nav>
 
 <main>
@@ -53,7 +57,7 @@
             <label>Games / iter<input type="number" id="tr-games" min="1"></label>
             <label>Workers<input type="number" id="tr-workers" min="-1" title="-1 = automatic"></label>
             <label>Eval every<input type="number" id="tr-eval" min="0"></label>
-            <label>Device<select id="tr-device"><option>auto</option><option>cpu</option><option>cuda</option><option>mps</option></select></label>
+            <label>Device<select id="tr-device" class="device-select"><option>auto</option><option>cpu</option><option>cuda</option><option>mps</option></select></label>
           </div>
           <label>Extra overrides <span class="muted">(one <code>section.key=value</code> per line)</span>
             <textarea id="tr-overrides" rows="3" placeholder="train.lr=0.001&#10;mcts.c_puct_init=1.5"></textarea></label>
@@ -68,6 +72,8 @@
             <div class="row">
               <button id="mon-stop" class="warn" disabled title="finish the current iteration, then stop">Stop after iteration</button>
               <button id="mon-kill" class="danger" disabled title="terminate immediately">Kill</button>
+              <select id="mon-device" class="device-select" title="device of this run" disabled><option>auto</option><option>cpu</option><option>mps</option><option>cuda</option></select>
+              <button id="mon-switch" disabled title="finish the current iteration, then continue on the selected device">Switch device</button>
             </div>
           </div>
           <div id="mon-status" class="status-line"></div>

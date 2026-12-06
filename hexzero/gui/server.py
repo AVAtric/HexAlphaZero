@@ -11,7 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .. import __version__
-from .services import (Analyzer, JobManager, ServiceError, TrainingManager, Workspace, opening_statistics)
+from .services import (Analyzer, JobManager, ServiceError, TrainingManager, Workspace, available_devices,
+                       opening_statistics)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -25,6 +26,10 @@ class TrainRequest(BaseModel):
 
 class StopRequest(BaseModel):
     force: bool = False
+
+
+class DeviceRequest(BaseModel):
+    device: str
 
 
 class AnalyseRequest(BaseModel):
@@ -82,7 +87,12 @@ def create_app(root: Path) -> FastAPI:
         import torch
         return {"version": __version__, "root": str(ws.root), "torch": torch.__version__,
                 "cuda": torch.cuda.is_available(),
-                "mps": bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())}
+                "mps": bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()),
+                "devices": available_devices(), "analysis_device": analyzer.device}
+
+    @app.post("/api/settings/device")
+    def set_analysis_device(req: DeviceRequest):
+        return analyzer.set_device(req.device)
 
     @app.get("/api/configs")
     def configs():
@@ -94,7 +104,7 @@ def create_app(root: Path) -> FastAPI:
 
     @app.get("/api/runs/{name}")
     def run_detail(name: str):
-        return ws.run_detail(name)
+        return {**ws.run_detail(name), "pending_device": training.pending_device.get(name)}
 
     @app.get("/api/runs/{name}/log")
     def run_log(name: str, lines: int = 200):
@@ -116,6 +126,10 @@ def create_app(root: Path) -> FastAPI:
     @app.post("/api/train/{name}/stop")
     def train_stop(name: str, req: StopRequest):
         return training.stop(name, req.force)
+
+    @app.post("/api/train/{name}/device")
+    def train_device(name: str, req: DeviceRequest):
+        return training.switch_device(name, req.device)
 
     @app.get("/api/train/processes")
     def train_processes():

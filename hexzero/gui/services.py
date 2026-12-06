@@ -39,6 +39,28 @@ RANDOM = "random"
 ROLLOUT = "rollout"
 
 
+DEVICES = ("auto", "cpu", "mps", "cuda")
+
+
+def available_devices() -> list[str]:
+    """Compute devices usable on this machine (besides "auto")."""
+    out = ["cpu"]
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        out.append("mps")
+    if torch.cuda.is_available():
+        out.append("cuda")
+    return out
+
+
+def check_device(name: str, allow_auto: bool = True) -> str:
+    if name not in DEVICES or (name == "auto" and not allow_auto):
+        raise ServiceError(f"unknown device {name!r}")
+    if name != "auto" and name not in available_devices():
+        raise ServiceError(f"device {name!r} is not available on this machine "
+                           f"(available: {', '.join(available_devices())})")
+    return name
+
+
 class ServiceError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -330,6 +352,7 @@ class TrainingManager:
         self.ws = ws
         self.procs: dict[str, TrainingProcess] = {}
         self._lock = threading.Lock()
+        self.pending_device: dict[str, str] = {}  # run -> device to resume on once it has stopped
 
     def _launched_alive(self, run_name: str) -> bool:
         p = self.procs.get(run_name)
@@ -411,8 +434,55 @@ class TrainingManager:
                            "error": (errors[-1] if errors else f"the training process exited with code {code}")})
             write_json_atomic(run / STATUS_FILE, status)
 
+    def switch_device(self, run_name: str, device: str) -> dict:
+        """Move a running run to another device: stop it after the current iteration, then resume it
+        with ``device`` (the GUI must stay open until the restart)."""
+        check_device(device)
+        run = self.ws.run_dir(run_name)
+        status = self.ws.run_status(run) if run.exists() else {}
+        if status.get("state") != "running":
+            raise ServiceError("this run is not running: choose the device in the form and resume it", 409)
+        if status.get("phase") == "launching":
+            raise ServiceError("the run is still starting; try again in a few seconds", 409)
+        with self._lock:
+            already = run_name in self.pending_device
+            self.pending_device[run_name] = device
+        (run / STOP_FILE).touch()
+        if not already:
+            threading.Thread(target=self._restart_when_stopped, args=(run_name,), daemon=True,
+                             name=f"switch-{run_name}").start()
+        return {"run": run_name, "device": device, "restart": "after the current iteration"}
+
+    def _restart_when_stopped(self, run_name: str) -> None:
+        run = self.ws.run_dir(run_name)
+        while True:
+            time.sleep(1.0)
+            if run_name not in self.pending_device:
+                return  # cancelled (killed)
+            status = self.ws.run_status(run)
+            if status.get("state") == "running":
+                continue
+            launched = self.procs.get(run_name)
+            if launched is not None and launched.process.poll() is None:
+                continue  # the status says stopped, but the process is still shutting down
+            with self._lock:
+                device = self.pending_device.pop(run_name, None)
+            if device is None:
+                return
+            if status.get("state") != "stopped":
+                return  # finished or failed: nothing to continue
+            try:
+                self.start(None, run_name, True, [f"device={device}"])
+            except ServiceError as exc:
+                status = _read_json(run / STATUS_FILE, {}) or {}
+                status["error"] = f"could not restart on {device}: {exc}"
+                write_json_atomic(run / STATUS_FILE, status)
+            return
+
     def stop(self, run_name: str, force: bool = False) -> dict:
         run = self.ws.run_dir(run_name)
+        with self._lock:  # an explicit stop or kill cancels a pending device switch
+            self.pending_device.pop(run_name, None)
         status = _read_json(run / STATUS_FILE, {}) or {}
         if not force:
             if status.get("state") != "running" or not _pid_alive(status):
@@ -489,10 +559,12 @@ def _kill_tree(proc) -> None:
 
 # ===================================================================== analysis
 class ModelCache:
-    """Loads networks on demand (CPU: lowest latency for single-position searches)."""
+    """Loads networks on demand on ``device`` (CPU by default: lowest latency for the single-position
+    searches of play and analysis; a GPU pays off for large networks)."""
 
-    def __init__(self, ws: Workspace, capacity: int = 6):
+    def __init__(self, ws: Workspace, capacity: int = 6, device: str = "cpu"):
         self.ws = ws
+        self.device = device
         self.capacity = capacity
         self._models: OrderedDict[str, tuple[float, NeuralEvaluator, Any, threading.Lock]] = OrderedDict()
         self._lock = threading.Lock()
@@ -510,14 +582,19 @@ class ModelCache:
         ckpt = torch.load(path, map_location="cpu", weights_only=False)
         model = HexNet(ModelConfig(**ckpt["model_config"]))
         model.load_state_dict(ckpt["model"])
-        model.eval()
+        model.to(self.device).eval()
         cfg = config_from_dict(ckpt["config"])
-        entry = (mtime, NeuralEvaluator(model, "cpu", 100_000), cfg, threading.Lock())
+        entry = (mtime, NeuralEvaluator(model, self.device, 100_000), cfg, threading.Lock())
         with self._lock:
             self._models[rel] = entry
             while len(self._models) > self.capacity:
                 self._models.popitem(last=False)
         return entry[1], entry[2], entry[3]
+
+    def set_device(self, device: str) -> None:
+        with self._lock:
+            self.device = device
+            self._models.clear()
 
 
 def replay(size: int, moves: list[int]) -> HexState:
@@ -535,6 +612,15 @@ class Analyzer:
         self.ws = ws
         self.models = ModelCache(ws)
         self._rollout_lock = threading.Lock()
+
+    @property
+    def device(self) -> str:
+        return self.models.device
+
+    def set_device(self, device: str) -> dict:
+        """Device for play, analysis and arena jobs started from now on."""
+        self.models.set_device(check_device(device, allow_auto=False))
+        return {"device": self.device}
 
     def board_size_of(self, player: str) -> int | None:
         if player in (RANDOM, ROLLOUT):
@@ -619,12 +705,13 @@ class Analyzer:
         ckpt = torch.load(path, map_location="cpu", weights_only=False)
         model = HexNet(ModelConfig(**ckpt["model_config"]))
         model.load_state_dict(ckpt["model"])
-        model.eval()
+        device = self.device
+        model.to(device).eval()
         cfg = config_from_dict(ckpt["config"])
         if cfg.game.board_size != size:
             raise ServiceError(f"{spec} was trained on {cfg.game.board_size}x{cfg.game.board_size}, "
                                f"the match is {size}x{size}")
-        return Player(spec, NeuralEvaluator(model, "cpu", 100_000), simulations), cfg.mcts
+        return Player(spec, NeuralEvaluator(model, device, 100_000), simulations), cfg.mcts
 
 
 # ======================================================================== jobs
