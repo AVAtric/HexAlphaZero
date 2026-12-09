@@ -125,3 +125,11 @@ def test_replay_buffer_empty_window_falls_back_to_all_samples():
     buf.add(np.zeros((4, 2, 3, 3), np.int8), np.full((4, 9), 1 / 9, np.float32), np.zeros(4, np.float32), 0)
     planes, _, _ = buf.sample(5, np.random.default_rng(0), indices=buf.valid_indices(min_iteration=10))
     assert planes.shape[0] == 5
+
+
+def test_cli_reports_config_mistakes_without_traceback(capsys):
+    import pytest
+    from hexzero.cli import main
+    with pytest.raises(SystemExit) as exc:
+        main(["train", "--set", "mcts.no_such_key=1"])
+    assert str(exc.value.code).startswith("error: unknown config key")

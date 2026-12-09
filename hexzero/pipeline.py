@@ -62,7 +62,9 @@ class AlphaZeroPipeline:
         latest = self.ckpt_dir / "latest.pt"
         if resume and latest.exists():
             self._resume(latest)
-        elif not resume and (self.ckpt_dir / "latest.pt").exists():
+        elif resume:
+            log.warning("no checkpoint in %s: starting a new run", self.ckpt_dir)
+        elif (self.ckpt_dir / "latest.pt").exists():
             raise FileExistsError(f"{self.run_dir} already contains a run; pass --resume or choose another run_name")
 
         with open(self.run_dir / "config.json", "w", encoding="utf-8") as fh:
@@ -249,14 +251,15 @@ class AlphaZeroPipeline:
         self._save(it)
         metrics["iteration_seconds"] = time.perf_counter() - t0
         self.metrics.write(it, metrics)
-        log.info(
-            "iter %d | games %d samples %d len %.1f p1win %.2f | loss %.3f (pi %.3f v %.3f) lr %.2e | "
-            "%.1f mv/s | %.0fs",
-            it, sp.games, len(sp.value), metrics["selfplay/avg_game_length"],
-            metrics["selfplay/first_player_winrate"], metrics.get("train/loss", float("nan")),
-            metrics.get("train/policy_loss", float("nan")), metrics.get("train/value_loss", float("nan")),
-            metrics.get("train/lr", float("nan")), metrics["selfplay/moves_per_sec"], metrics["iteration_seconds"],
-        )
+        if "train/loss" in metrics:
+            train_part = "loss %.3f (pi %.3f v %.3f) lr %.2e" % (
+                metrics["train/loss"], metrics["train/policy_loss"], metrics["train/value_loss"], metrics["train/lr"])
+        else:
+            train_part = "no training yet (buffer %d < min_replay_size %d)" % (len(self.buffer), cfg.train.min_replay_size)
+        log.info("iter %d | games %d samples %d len %.1f p1win %.2f | %s | %.1f mv/s | %.0fs",
+                 it, sp.games, len(sp.value), metrics["selfplay/avg_game_length"],
+                 metrics["selfplay/first_player_winrate"], train_part, metrics["selfplay/moves_per_sec"],
+                 metrics["iteration_seconds"])
 
     def _evaluate(self, it: int) -> dict[str, float]:
         cfg, ev = self.cfg, self.cfg.eval

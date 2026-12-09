@@ -1,12 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "hexzero"
-version = "1.0.0"
+version = "0.1.0"
 description = "AlphaZero for the board game Hex"
 requires-python = ">=3.11"
+readme = "README.md"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE.md"]
 dependencies = ["torch>=2.1", "numpy>=1.24"]
 
 [project.optional-dependencies]
@@ -17,9 +20,14 @@ dev = ["pytest", "httpx2"]
 [project.scripts]
 hexzero = "hexzero.cli:main"
 
+[project.urls]
+Repository = "https://github.com/AVAtric/HexAlphaZero"
+
 [tool.setuptools]
-packages = ["hexzero", "hexzero.gui"]
 py-modules = ["hex_engine"]
+
+[tool.setuptools.packages.find]
+include = ["hexzero", "hexzero.*"]
 
 [tool.setuptools.package-data]
 "hexzero.gui" = ["static/*"]

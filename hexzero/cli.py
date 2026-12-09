@@ -27,9 +27,13 @@ def _cmd_train(args: argparse.Namespace) -> None:
         stored = load_config(None, args.set).run_dir / "config.json"
         if stored.exists():
             config = stored
-    cfg = load_config(config, args.set)
+    try:  # configuration mistakes: a short message instead of a traceback
+        cfg = load_config(config, args.set)
+        pipeline = AlphaZeroPipeline(cfg, resume=args.resume)
+    except (FileExistsError, FileNotFoundError, KeyError, TypeError, ValueError) as exc:
+        sys.exit(f"error: {exc.args[0] if isinstance(exc, KeyError) and exc.args else exc}")
     try:
-        AlphaZeroPipeline(cfg, resume=args.resume).run()
+        pipeline.run()
     except KeyboardInterrupt:  # Ctrl+C, SIGTERM or SIGHUP: the pipeline already saved its status
         print("training interrupted; resume with --resume", file=sys.stderr)
         sys.exit(130)
@@ -49,7 +53,11 @@ def _cmd_play(args: argparse.Namespace) -> None:
         print()
         print(state.render())
         if state.to_play == human:
-            text = input(f"Your move ({'X' if human == 1 else 'O'}): ").strip()
+            try:
+                text = input(f"Your move ({'X' if human == 1 else 'O'}): ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
             if text.lower() in ("quit", "exit", "q"):
                 return
             try:

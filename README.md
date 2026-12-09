@@ -141,3 +141,14 @@ installed), `replay_buffer.npz`, `checkpoints/{latest,best,iter_XXXX}.pt`,
 
 To stop a run cleanly from anywhere, create an empty file named `STOP` in its run directory:
 it stops after the current iteration. Games saved from the GUI go to `saved_games/`.
+
+## License
+
+HexZero is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+You may use, study, modify and share it for any **noncommercial** purpose: personal use,
+research, education, hobby projects, and use by charities, schools, universities and public
+institutions. **Commercial use, including selling the software or a product built on it, is not
+permitted.** For commercial licensing, contact the copyright holder.
+
+Note that a noncommercial license is "source available" rather than "open source" in the
+OSI sense, since open-source licenses must also allow commercial use.

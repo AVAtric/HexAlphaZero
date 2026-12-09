@@ -7,6 +7,8 @@ const { lineChart, barChart, fmt } = window.charts;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = v => (v === null || v === undefined) ? "-" : (100 * v).toFixed(1) + "%";
+const elo = v => (v === null || v === undefined || !isFinite(v)) ? "-" : (v >= 0 ? "+" : "") + Math.round(v);
+const simsLabel = (spec, sims) => spec === "random" ? "" : ` (${sims} sims)`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ------------------------------------------------------------------ API
@@ -162,7 +164,7 @@ function jobSummaryHtml(j) {
   let sub = "";
   if (j.kind === "match") {
     sub = `${esc(j.params.label_a)} vs ${esc(j.params.label_b)}: ${r.wins ?? 0}-${r.losses ?? 0}` +
-      (r.games ? ` (score ${pct(r.score)}, Elo ${r.elo >= 0 ? "+" : ""}${fmt(r.elo)})` : "");
+      (r.games ? ` (score ${pct(r.score)}, Elo ${elo(r.elo)})` : "");
   } else {
     sub = (r.ratings || []).slice(0, 3).map(x => `${esc(x.player)} ${x.elo >= 0 ? "+" : ""}${Math.round(x.elo)}`).join(", ") || esc(j.message);
   }
@@ -414,7 +416,7 @@ views.play = (() => {
     $("pl-moves").innerHTML = g.moves.map((m, i) => `<span class="${i % 2 ? "o" : "x"}">${i + 1}.${moveName(m, g.size)}</span>`).join("");
     const pts = Object.entries(g.values).map(([k, v]) => [+k, (v + 1) / 2]).sort((a, b) => a[0] - b[0]);
     lineChart("pl-wpchart", [{ name: "P(X wins)", points: pts, color: "#e5484d" }], { yMin: 0, yMax: 1, refLines: [{ y: 0.5 }], xLabel: "move", height: 170 });
-    $("pl-auto").hidden = g.mode !== "ava";
+    $("pl-auto").hidden = g.mode !== "ava" || g.over;
     $("pl-auto").textContent = g.paused ? "Resume" : "Pause";
     const shown = a || (g.lastSearch && g.lastSearch.ply < g.moves.length && !g.over ? g.lastSearch : null);
     renderInfo(a || (shown && shown.data), a ? "" : shown ? `Search before move ${shown.ply + 1} (${moveName(g.moves[shown.ply], g.size)} was played):` : "");
@@ -587,9 +589,9 @@ views.arena = (() => {
       const r = j.result || {};
       let body = "";
       if (j.kind === "match") {
-        body = `<div class="sub">${esc(j.params.label_a)} (${j.params.sims_a} sims) vs ${esc(j.params.label_b)} (${j.params.sims_b} sims), ${j.params.size}x${j.params.size}</div>
-          ${r.games ? `<div style="margin-top:6px"><b>${r.wins} - ${r.losses}</b> - score ${pct(r.score)} - Elo ${r.elo >= 0 ? "+" : ""}${fmt(r.elo)}
-          <span class="muted">[${fmt(r.elo_low)}, ${fmt(r.elo_high)}]</span> - A won ${r.wins_as_first}/${r.games_as_first} as X</div>` : ""}`;
+        body = `<div class="sub">${esc(j.params.label_a)}${simsLabel(j.params.a, j.params.sims_a)} vs ${esc(j.params.label_b)}${simsLabel(j.params.b, j.params.sims_b)}, ${j.params.size}x${j.params.size}</div>
+          ${r.games ? `<div style="margin-top:6px"><b>${r.wins} - ${r.losses}</b> - score ${pct(r.score)} - Elo ${elo(r.elo)}
+          <span class="muted">95% [${elo(r.elo_low)}, ${elo(r.elo_high)}]</span> - A won ${r.wins_as_first}/${r.games_as_first} as X</div>` : ""}`;
       } else {
         body = `<div class="sub">${j.params.labels.length} players, ${j.params.games_per_pair} games per pair, ${j.params.sims} sims ${j.message ? "- now: " + esc(j.message) : ""}</div>
           <div class="chart" id="tour-${j.id}"></div>`;
