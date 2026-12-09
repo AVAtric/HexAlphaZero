@@ -15,7 +15,7 @@ the player who makes move ``a`` (the player to move at the parent node).
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 

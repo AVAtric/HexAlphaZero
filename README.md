@@ -1,41 +1,206 @@
-# HexZero: AlphaZero for Hex
+<p align="center">
+  <img src="img/banner.jpeg" alt="HexAlphaZero: AlphaZero reinforcement learning for Hex" width="100%">
+</p>
 
-A self-contained AlphaZero implementation that learns the board game
-[Hex](https://en.wikipedia.org/wiki/Hex_(board_game)) purely from self-play. It uses
-no human games and no hand-crafted rewards.
+# HexAlphaZero
 
-## Setup
+**AlphaZero reinforcement learning for the board game [Hex](https://en.wikipedia.org/wiki/Hex_(board_game)).**
+The agent learns Hex purely from self-play: no human games, no hand-crafted rewards. A neural
+network guides a Monte-Carlo tree search, the search produces better moves than the network
+alone, and the network is trained to predict those moves and the game results. A web GUI lets you
+train, watch, play against and analyse the agent.
 
-Python 3.11 or newer is required.
+[![Python 3.11-3.14](https://img.shields.io/badge/python-3.11--3.14-blue)](#installation)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
+[![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#installation)
 
-**Windows (conda):**
+- **Contents**: [Features](#features) - [Installation](#installation) - [Quick start](#quick-start) -
+  [GUI](#the-gui) - [Command line](#command-line) - [Configuration](#configuration) -
+  [How it works](#how-it-works) - [Troubleshooting](#troubleshooting) - [License](#license)
 
-```powershell
-conda activate hexalphazero
-pip install -r requirements.txt
-```
+## Features
 
-**macOS (Apple Silicon or Intel):**
+- Complete AlphaZero loop: self-play, replay buffer, training, evaluation against the previous best
+  network and a fixed MCTS baseline (Elo).
+- Residual network with squeeze-excitation that works on any board size; batched PUCT search with
+  virtual loss, tree reuse and playout-cap randomisation; parallel self-play worker processes.
+- Web GUI: start/stop/resume training and switch it between devices, play against the agent,
+  arena matches and tournaments, game replay with mistake detection, opening statistics and a
+  position explorer.
+- Runs on macOS (Apple Silicon, GPU via `mps`), Linux and Windows (NVIDIA GPU via `cuda`, or CPU).
+- A pretrained 7x7 network to play with right away.
+
+## Installation
+
+### Requirements
+
+| | |
+|---|---|
+| Python | **3.13 recommended** (3.11 to 3.14 work). The commands below pin 3.13 on purpose: a bare `python3 -m venv` uses whatever version happens to be installed. To use another supported version, replace `3.13` in the commands. |
+| OS | macOS 14 (Sonoma) or newer on Apple Silicon, Linux (x86-64 or ARM64), Windows 10/11 (x86-64). Current PyTorch has no builds for Intel Macs, older macOS versions or Windows on ARM. |
+| Hardware | Any modern CPU is enough for the 5x5 and 7x7 configs. An Apple Silicon or NVIDIA GPU speeds up training of larger networks (9x9, 11x11). |
+| Disk | About 2 GB for PyTorch and the other packages |
+| Tools | [git](https://git-scm.com/downloads) (or download the ZIP from GitHub) |
+
+### 1. Get the code
 
 ```bash
-git clone https://github.com/AVAtric/HexAlphaZero.git && cd HexAlphaZero
-python3 -m venv .venv && source .venv/bin/activate      # or: conda create -n hexalphazero python=3.12
-pip install -r requirements.txt
-python -m pytest                                        # ~20 s, checks the installation
-python -m hexzero gui                                   # opens the GUI in your browser
+git clone https://github.com/AVAtric/HexAlphaZero.git
+cd HexAlphaZero
 ```
 
-On a Mac, `device = "auto"` trains on the Apple GPU (`mps`) while self-play runs on CPU
-worker processes (for small networks this is much faster than self-play on `mps`). To
-run everything on the CPU instead, add `--set device=cpu`.
+All further commands are run from this folder.
 
-`pretrained/hex7_iter25.pt` is a 7x7 network after 25 iterations (~22 min on an 8-core
-CPU). It beats an MCTS with 400 random-rollout simulations 40-0 while using only 100
-simulations itself, but it is still weak by human standards. Train further for a stronger agent.
+### 2. Create an environment with Python 3.13
+
+Pick **one** of the options. Conda (Miniforge) is the easiest way to get an exact Python version on
+every operating system.
+
+<details open>
+<summary><b>Option A: conda / Miniforge (macOS, Linux, Windows)</b></summary>
+
+Install [Miniforge](https://github.com/conda-forge/miniforge) (or use an existing Anaconda/Miniconda), then:
+
+```bash
+conda create -n hexalphazero python=3.13 -y
+conda activate hexalphazero
+```
+
+On Windows run this in the "Miniforge Prompt". Install the packages with `pip` (next step), not
+`conda install`: the versions in `requirements.txt` are the official PyPI builds.
+</details>
+
+<details>
+<summary><b>Option B: venv on macOS</b></summary>
+
+Install Python 3.13 from [python.org](https://www.python.org/downloads/macos/) or with Homebrew
+(`brew install python@3.13`), then:
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+```
+</details>
+
+<details>
+<summary><b>Option B: venv on Linux</b></summary>
+
+Install Python 3.13 and its `venv` module with your package manager, for example:
+
+```bash
+sudo dnf install python3.13                   # Fedora
+sudo apt install python3.13 python3.13-venv   # Debian/Ubuntu releases that ship 3.13
+```
+
+Ubuntu 24.04 ships Python 3.12, which also works: install `python3.12-venv` and use `python3.12`
+below, or use option A or C to get 3.13. Then:
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+```
+</details>
+
+<details>
+<summary><b>Option B: venv on Windows (PowerShell)</b></summary>
+
+Install Python 3.13 from [python.org](https://www.python.org/downloads/windows/) (it includes the
+`py` launcher), then:
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+If PowerShell refuses to run the activation script, allow it once for your user:
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+</details>
+
+<details>
+<summary><b>Option C: uv (macOS, Linux, Windows)</b></summary>
+
+[uv](https://docs.astral.sh/uv/) downloads the requested Python version by itself:
+
+```bash
+uv venv --python 3.13 .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+```
+
+In step 3 use `uv pip install -r requirements.txt` instead of `python -m pip install ...`.
+</details>
+
+Check that the environment is active and uses the right version:
+
+```bash
+python --version                 # Python 3.13.x
+```
+
+### 3. Install the packages
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+This installs current versions of PyTorch, NumPy, FastAPI, uvicorn, psutil, matplotlib, pytest
+and httpx2 (see [`requirements.txt`](requirements.txt)).
+
+**GPU support**
+
+- **Apple Silicon (M1 and newer):** nothing to do; PyTorch uses the GPU through `mps`.
+- **NVIDIA on Linux:** the default PyTorch wheels from PyPI include CUDA support; you only need a
+  recent NVIDIA driver.
+- **NVIDIA on Windows:** the default PyTorch wheel is CPU-only. Install the CUDA build with the command
+  from the [PyTorch "Get Started" page](https://pytorch.org/get-started/locally/) (select pip,
+  Windows, CUDA), then run `python -m pip install -r requirements.txt` again.
+
+Optional: `python -m pip install -e .` additionally installs a `hexzero` command
+(`hexzero gui` instead of `python -m hexzero gui`). `python -m pip install tensorboard` enables
+TensorBoard logs of the training metrics.
+
+### 4. Verify the installation
+
+```bash
+python -c "import torch; print(torch.__version__, 'cuda:', torch.cuda.is_available(), 'mps:', torch.backends.mps.is_available())"
+python -m pytest                 # about 20 s; all tests should pass
+```
+
+## Quick start
+
+1. **Open the GUI** and play against the pretrained network:
+
+   ```bash
+   python -m hexzero gui
+   ```
+
+   Your browser opens `http://localhost:8765`. Go to **Play**, choose `pretrained/hex7_iter25` as the
+   agent and click the board. `pretrained/hex7_iter25.pt` is a 7x7 network after 25 iterations (~22 min
+   on an 8-core CPU). It beats an MCTS with 400 random-rollout simulations 40-0 while using only 100
+   simulations itself, but it is still weak by human standards.
+
+2. **Check the training pipeline** (about one minute): on the **Training** page pick the template
+   `smoke` and press **Start training**, or on the command line:
+
+   ```bash
+   python -m hexzero train --config configs/smoke.toml
+   ```
+
+3. **Train a real 7x7 agent** (template `hex7`, 150 iterations, roughly 2 to 3 hours on an 8-core CPU):
+
+   ```bash
+   python -m hexzero train --config configs/hex7.toml
+   ```
+
+   Stop it at any time (GUI: **Stop after iteration**, terminal: Ctrl+C) and continue later with
+   **Resume** in the GUI or `python -m hexzero train --set run_name=hex7 --resume`.
+
+On a Mac, `device = "auto"` trains on the Apple GPU (`mps`) while self-play runs on CPU worker
+processes (for small networks this is much faster than self-play on `mps`). To run everything on the
+CPU instead, add `--set device=cpu` or choose `cpu` in the GUI.
 
 ## The GUI
 
-```powershell
+```bash
 python -m hexzero gui
 ```
 
@@ -61,12 +226,15 @@ another computer). Anyone who can reach the port can then start and stop trainin
 this on a trusted network. Other options: `--port`, `--no-browser`, `--root <project dir>`.
 
 Runs started from the command line appear in the GUI as well, and can be stopped from it.
-Runs started with a HexZero version older than the GUI are shown as "active" and can only
+Runs started with a HexAlphaZero version older than the GUI are shown as "active" and can only
 be monitored; stop them in their terminal and resume them to get full control.
 
 ## Command line
 
-```powershell
+Run these inside the activated environment, from the project folder. `python -m hexzero <command> --help`
+lists all options of a command.
+
+```bash
 python -m hexzero train --config configs/smoke.toml          # 1-minute pipeline check
 python -m hexzero train --config configs/hex7.toml           # real run (7x7)
 python -m hexzero train --set run_name=hex7 --resume        # continue after a stop (stored settings)
@@ -80,6 +248,32 @@ python -m pytest
 
 Any config value can be overridden from the command line with
 `--set section.key=value`, for example `--set mcts.num_simulations=400 --set run_name=exp2`.
+
+## Configuration
+
+A run is described by a TOML file in [`configs/`](configs) plus optional overrides:
+
+| Config | Board | Network | Meant for |
+|---|---|---|---|
+| `smoke.toml` | 5x5 | 2 blocks x 16 channels | one-minute check that everything works |
+| `hex7.toml` | 7x7 | 5 x 48 | a real run on a multi-core CPU (about one minute per iteration on 8 cores) |
+| `hex9.toml` | 9x9 | 8 x 64 | a GPU |
+| `hex11.toml` | 11x11 | 10 x 96 | a GPU and many hours |
+
+Any value can be overridden with `--set section.key=value` (or the "Extra overrides" field in the GUI).
+Frequently used keys:
+
+| Key | Meaning |
+|---|---|
+| `run_name`, `runs_dir` | where the run is stored (`runs/<run_name>/`) |
+| `device` | `auto`, `cpu`, `mps` or `cuda` (training; self-play uses CPU workers unless on CUDA) |
+| `train.iterations` | number of self-play/training iterations |
+| `mcts.num_simulations` | search budget per move in self-play |
+| `selfplay.games_per_iteration` | self-play games per iteration |
+| `selfplay.num_workers` | self-play processes (`-1` = automatic, `0` = in-process) |
+| `eval.every` | evaluate every N iterations (`0` disables) |
+
+All keys with their defaults are in [`hexzero/config.py`](hexzero/config.py).
 
 ## How it works
 
@@ -142,13 +336,33 @@ installed), `replay_buffer.npz`, `checkpoints/{latest,best,iter_XXXX}.pt`,
 To stop a run cleanly from anywhere, create an empty file named `STOP` in its run directory:
 it stops after the current iteration. Games saved from the GUI go to `saved_games/`.
 
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| `python` is an old version or packages are missing | The environment is not active: run `conda activate hexalphazero` or `source .venv/bin/activate` (Windows: `.venv\Scripts\Activate.ps1`) and check `python --version`. |
+| `error: ... already contains a run` | The run name exists. Resume it (`--resume`) or choose another `run_name`. |
+| The GUI does not start: "address already in use" | Another program (or a second GUI) uses port 8765: `python -m hexzero gui --port 8766`. |
+| Training is slow or unstable on `mps` | Choose `cpu` in the GUI (**Switch device** for a running run) or add `--set device=cpu`. |
+| Using a Linux server without a desktop | Start the GUI with `python -m hexzero gui --no-browser` and forward the port: `ssh -L 8765:localhost:8765 user@server`, then open `http://localhost:8765` locally. |
+| The GUI shows an old version after an update | Reload the page without the cache (Ctrl+Shift+R, on macOS Cmd+Shift+R). |
+
+## Updating
+
+```bash
+git pull
+python -m pip install --upgrade -r requirements.txt
+```
+
+Restart the GUI afterwards. Training runs and checkpoints are kept.
+
 ## License
 
-HexZero is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+HexAlphaZero is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 You may use, study, modify and share it for any **noncommercial** purpose: personal use,
 research, education, hobby projects, and use by charities, schools, universities and public
 institutions. **Commercial use, including selling the software or a product built on it, is not
 permitted.** For commercial licensing, contact the copyright holder.
 
-Note that a noncommercial license is "source available" rather than "open source" in the
-OSI sense, since open-source licenses must also allow commercial use.
+A noncommercial license is "source available" rather than "open source" in the OSI sense,
+since open-source licenses must also allow commercial use.

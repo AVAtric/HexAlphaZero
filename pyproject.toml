@@ -4,18 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hexzero"
-version = "0.1.0"
-description = "AlphaZero for the board game Hex"
+version = "0.2.0"
+description = "HexAlphaZero: AlphaZero reinforcement learning for the board game Hex"
 requires-python = ">=3.11"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE.md"]
-dependencies = ["torch>=2.1", "numpy>=1.24"]
+dependencies = ["torch>=2.15", "numpy>=2.5"]
 
 [project.optional-dependencies]
-gui = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "psutil>=5.9"]
-plot = ["matplotlib"]
-dev = ["pytest", "httpx2"]
+gui = ["fastapi>=0.166", "uvicorn[standard]>=0.56", "psutil>=7.2"]
+plot = ["matplotlib>=3.11"]
+dev = ["pytest>=9.2", "httpx2>=2.18"]
 
 [project.scripts]
 hexzero = "hexzero.cli:main"
@@ -30,7 +30,7 @@ py-modules = ["hex_engine"]
 include = ["hexzero", "hexzero.*"]
 
 [tool.setuptools.package-data]
-"hexzero.gui" = ["static/*"]
+"hexzero.gui" = ["static/*", "static/img/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

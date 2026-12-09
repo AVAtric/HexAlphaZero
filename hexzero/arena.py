@@ -7,7 +7,7 @@ advantage from the comparison.
 from __future__ import annotations
 
 import math
-from typing import Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np

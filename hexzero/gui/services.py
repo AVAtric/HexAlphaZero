@@ -29,6 +29,7 @@ from ..game import HexState
 from ..mcts import MCTS
 from ..network import HexNet
 from ..pipeline import STATUS_FILE, STOP_FILE, write_json_atomic
+from ..utils import load_checkpoint
 
 try:
     import psutil
@@ -274,7 +275,7 @@ class Workspace:
         cached = self._ckpt_meta.get(key)
         if cached is None or cached[0] != mtime:
             try:
-                ckpt = torch.load(path, map_location="cpu", weights_only=False)
+                ckpt = load_checkpoint(path, "cpu")
                 meta = {"iteration": ckpt.get("iteration"),
                         "board_size": ckpt.get("config", {}).get("game", {}).get("board_size"),
                         "model": ckpt.get("model_config")}
@@ -579,7 +580,7 @@ class ModelCache:
             if hit is not None and hit[0] == mtime:
                 self._models.move_to_end(rel)
                 return hit[1], hit[2], hit[3]
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        ckpt = load_checkpoint(path, "cpu")
         model = HexNet(ModelConfig(**ckpt["model_config"]))
         model.load_state_dict(ckpt["model"])
         model.to(self.device).eval()
@@ -702,7 +703,7 @@ class Analyzer:
         if not path.exists():
             raise ServiceError(f"checkpoint {spec!r} not found", 404)
         # a private evaluator per job: matches run in their own thread
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        ckpt = load_checkpoint(path, "cpu")
         model = HexNet(ModelConfig(**ckpt["model_config"]))
         model.load_state_dict(ckpt["model"])
         device = self.device

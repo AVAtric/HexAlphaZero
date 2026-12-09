@@ -93,7 +93,9 @@ def save_checkpoint(path: Path, model: HexNet, cfg: Config, iteration: int, extr
 
 
 def load_checkpoint(path: str | Path, device: torch.device | str = "cpu") -> dict:
-    return torch.load(path, map_location=device, weights_only=False)
+    """Load a checkpoint safely: ``weights_only=True`` restores tensors and plain data only and
+    never runs code from the file, so checkpoints from others cannot execute anything."""
+    return torch.load(path, map_location=device, weights_only=True)
 
 
 def model_from_checkpoint(path: str | Path, device: torch.device | str = "cpu") -> tuple[HexNet, Config, dict]:

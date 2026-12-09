@@ -1,8 +1,10 @@
-torch>=2.1
-numpy>=1.24
-fastapi>=0.110          # GUI (python -m hexzero gui)
-uvicorn[standard]>=0.29 # GUI web server
-psutil>=5.9             # GUI: force-stop a training run
-matplotlib>=3.7         # optional: `hexzero plot`
-pytest>=7               # optional: tests
-httpx2                  # optional: lets the tests exercise the GUI's HTTP API
+# Minimum versions are the current releases this project is tested with (December 2026).
+# Install with:  python -m pip install -r requirements.txt
+torch>=2.15                 # >= 2.6 is required for safe checkpoint loading (CVE-2025-32434)
+numpy>=2.5
+fastapi>=0.166              # GUI (python -m hexzero gui)
+uvicorn[standard]>=0.56     # GUI web server
+psutil>=7.2                 # GUI: monitor and kill training runs
+matplotlib>=3.11            # optional: python -m hexzero plot
+pytest>=9.2                 # optional: python -m pytest
+httpx2>=2.18                # optional: lets the tests exercise the GUI's HTTP API

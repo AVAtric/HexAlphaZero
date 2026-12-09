@@ -39,8 +39,7 @@ header p { margin: 0; }
   display: flex; flex-direction: column; padding: 16px 10px; gap: 2px;
 }
 .brand { display: flex; gap: 10px; align-items: center; padding: 4px 8px 18px; }
-.logo { width: 34px; height: 34px; }
-.logo polygon { fill: var(--x); stroke: var(--o); stroke-width: 7; }
+.logo { width: 36px; height: 36px; border-radius: 8px; flex: none; }
 .brand-name { font-weight: 700; font-size: 17px; }
 .brand-sub { color: var(--muted); font-size: 11px; }
 #sidebar a {

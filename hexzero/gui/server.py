@@ -1,4 +1,4 @@
-"""FastAPI application serving the HexZero GUI (REST API + static single-page frontend)."""
+"""FastAPI application serving the HexAlphaZero GUI (REST API + static single-page frontend)."""
 from __future__ import annotations
 
 import threading
@@ -75,7 +75,7 @@ def create_app(root: Path) -> FastAPI:
     training = TrainingManager(ws)
     analyzer = Analyzer(ws)
     jobs = JobManager(ws, analyzer)
-    app = FastAPI(title="HexZero", version=__version__)
+    app = FastAPI(title="HexAlphaZero", version=__version__)
 
     @app.exception_handler(ServiceError)
     async def _service_error(_: Request, exc: ServiceError):
@@ -192,6 +192,10 @@ def create_app(root: Path) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():  # browsers request it at the root regardless of the <link> tags
+        return FileResponse(STATIC_DIR / "img" / "fav.ico", media_type="image/x-icon")
+
     @app.get("/")
     def index():
         return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
@@ -204,7 +208,7 @@ def serve(root: Path, host: str = "127.0.0.1", port: int = 8765, open_browser: b
 
     app = create_app(root)
     url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}/"
-    print(f"HexZero GUI running at {url}  (Ctrl+C to quit)")
+    print(f"HexAlphaZero GUI running at {url}  (Ctrl+C to quit)")
     if open_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")

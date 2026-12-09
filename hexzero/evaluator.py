@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import random
 from collections import OrderedDict
-from typing import Protocol, Sequence
+from collections.abc import Sequence
+from typing import Protocol
 
 import numpy as np
 import torch

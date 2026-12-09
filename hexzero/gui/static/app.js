@@ -1,4 +1,4 @@
-/* HexZero GUI application. */
+/* HexAlphaZero GUI application. */
 (() => {
 "use strict";
 
@@ -298,7 +298,7 @@ views.training = (() => {
     $("mon-status").innerHTML = `<span class="pill ${state}">${state}</span> ${running && st.phase ? "phase: <b>" + esc(st.phase) + "</b>" + phaseFor : ""}
       ${running && st.phase !== "launching" ? ` - iteration ${Math.min(total, (st.iteration ?? done) + 1)} of ${total} - ETA ${duration(avg * (total - done))}` : ""}
       ${running && st.stop_requested && !d.pending_device ? " - <b>stops after this iteration</b>" : ""} ${notes[state] ? " - " + notes[state] : ""}
-      ${st.legacy && state === "active" ? " - started by an older HexZero version: monitoring only (update and resume it to control it here)" : ""}`;
+      ${st.legacy && state === "active" ? " - started by an older HexAlphaZero version: monitoring only (update and resume it to control it here)" : ""}`;
     $("mon-bar").style.width = `${100 * Math.min(1, done / total)}%`;
     const evals = metrics.filter(m => m["eval/vs_best_score"] !== undefined), ev = evals[evals.length - 1] || {};
     $("mon-stats").innerHTML = [
@@ -735,7 +735,10 @@ views.games = (() => {
     const vx = r.values[r.ply];
     $("gv-evalbar").style.width = vx === undefined ? "50%" : `${50 * (vx + 1)}%`;
     $("gv-evaltext").textContent = vx === undefined ? "" : `X ${(50 * (vx + 1)).toFixed(0)}% - O ${(50 * (1 - vx)).toFixed(0)}%`;
-    if (a) {
+    if (a && a.winner) {
+      $("gv-info").innerHTML = `<div><span class="big ${a.winner === 1 ? "x" : "o"}">${a.winner === 1 ? "X" : "O"} has won</span>
+        <span class="muted">after ${a.num_moves} moves</span></div>`;
+    } else if (a) {
       const next = r.game.moves[r.ply];
       const played = next !== undefined && a.top ? a.top.find(t => t.move === next) : null;
       $("gv-info").innerHTML = `<div><span class="big">${a.value !== null && a.value !== undefined ? (50 * (a.value + 1)).toFixed(1) + "%" : "-"}</span>

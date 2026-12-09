@@ -1,4 +1,5 @@
 config.ini
+.claude/
 runs/
 __pycache__/
 *.pyc
@@ -6,3 +7,6 @@ __pycache__/
 *.egg-info/
 .idea/
 saved_games/
+.venv/
+build/
+dist/

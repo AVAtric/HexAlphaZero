@@ -1,0 +1,14 @@
+{
+  "name": "HexAlphaZero",
+  "short_name": "HexAlphaZero",
+  "description": "AlphaZero reinforcement learning for the board game Hex",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1016",
+  "theme_color": "#0e1016",
+  "icons": [
+    { "src": "/static/img/fav192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/img/fav512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/img/fav.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

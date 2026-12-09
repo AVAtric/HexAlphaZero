@@ -94,8 +94,7 @@ function lineChart(container, series, opts = {}) {
   const xs = [...new Set(all.map(p => p[0]))].sort((a, b) => a - b);
   const overlay = svgEl("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
   overlay.addEventListener("mousemove", ev => {
-    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
-    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
     const xv = xMin + (p.x - m.l) / (W - m.l - m.r) * (xMax - xMin);
     const x = xs.reduce((a, b) => Math.abs(b - xv) < Math.abs(a - xv) ? b : a, xs[0]);
     const lines = [`${opts.xLabel || "x"} ${x}`];
@@ -113,8 +112,7 @@ function lineChart(container, series, opts = {}) {
   });
   overlay.addEventListener("mouseleave", () => hover.setAttribute("visibility", "hidden"));
   if (opts.onClick) overlay.addEventListener("click", ev => {
-    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
-    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
     const xv = xMin + (p.x - m.l) / (W - m.l - m.r) * (xMax - xMin);
     opts.onClick(xs.reduce((a, b) => Math.abs(b - xv) < Math.abs(a - xv) ? b : a, xs[0]));
   });
