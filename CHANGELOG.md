@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
+## 1.2.1
 ### For everyone
 
 - **No more blinking**: the Overview page and the tables no longer rebuild themselves every second
