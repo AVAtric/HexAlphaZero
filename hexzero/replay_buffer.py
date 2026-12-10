@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .fileio import replace_file
+
 
 class ReplayBuffer:
     """Stores canonical training samples.
@@ -80,7 +82,7 @@ class ReplayBuffer:
         np.savez_compressed(tmp, planes=self.planes[order], policy=self.policy[order],
                             value=self.value[order], iteration=self.iteration[order],
                             total_added=np.int64(self.total_added), board_size=np.int64(self.board_size))
-        tmp.replace(path)
+        replace_file(tmp, path)
 
     def load(self, path: str | Path) -> None:
         with np.load(path) as data:

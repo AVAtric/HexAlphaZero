@@ -37,6 +37,7 @@ import numpy as np
 
 from .pipeline import STATUS_FILE, TEMPLATE_FILE, machine_id, write_json_atomic
 from .templates import flatten
+from .fileio import replace_file
 
 LEARNING_DIR = "learning"
 REF_COST = 715_008.0                 # net_cost() of the reference 7x7 template (5 blocks x 48 channels)
@@ -285,7 +286,7 @@ class LearningEngine:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / f"changes.jsonl.{os.getpid()}.tmp"
         tmp.write_text("".join(json.dumps(c) + "\n" for c in items), encoding="utf-8")
-        tmp.replace(self.dir / "changes.jsonl")
+        replace_file(tmp, self.dir / "changes.jsonl")
 
     def log_change(self, entry: dict) -> dict:
         entry = {"id": f"c{int(time.time() * 1000):x}{len(self.changes()):03d}", "time": time.time(),

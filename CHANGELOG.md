@@ -2,6 +2,12 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+
+- Windows: training no longer stops when the window reads the run's status at the very moment the
+  training writes it ("Access is denied"); file updates wait briefly for the reader instead.
+- The detailed documentation moved from the README to the [wiki](https://github.com/AVAtric/HexAlphaZero/wiki/Home).
+
 ## 1.2.1
 ### For everyone
 

@@ -319,3 +319,30 @@ def test_clean_and_delete_runs(tmp_path):
     assert ws.delete_run("c")["freed"] > 0 and not run.exists()
     with pytest.raises(ServiceError):
         ws.clean_run("c")
+
+
+def test_replace_file_waits_for_a_reader_on_windows(tmp_path, monkeypatch):
+    """Windows refuses to replace a file another process has open; the write retries instead of failing."""
+    from hexzero.fileio import replace_file
+    target, tmp = tmp_path / "status.json", tmp_path / "status.json.tmp"
+    target.write_text("old")
+    tmp.write_text("new")
+    real, calls = Path.replace, []
+
+    def busy(self, other):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError("[WinError 5] Access is denied")
+        return real(self, other)
+
+    def always_busy(self, other):
+        raise PermissionError("[WinError 32] used by another process")
+
+    monkeypatch.setattr(Path, "replace", busy)
+    replace_file(tmp, target, wait=0)
+    assert target.read_text() == "new" and len(calls) == 3
+    tmp.write_text("x")
+    monkeypatch.setattr(Path, "replace", always_busy)
+    with pytest.raises(PermissionError):
+        replace_file(tmp, target, attempts=2, wait=0)
+    assert not tmp.exists()

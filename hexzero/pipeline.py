@@ -24,6 +24,7 @@ from .replay_buffer import ReplayBuffer
 from .selfplay import SelfPlayEngine
 from .trainer import NonFiniteLoss, Trainer
 from .utils import MetricsWriter, close_file_logging, load_checkpoint, resolve_device, save_checkpoint, seed_everything, setup_logging
+from .fileio import replace_file
 
 log = logging.getLogger("hexzero")
 
@@ -43,7 +44,7 @@ def write_json_atomic(path: Path, data) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh)
-    tmp.replace(path)
+    replace_file(tmp, path)
 
 
 class AlphaZeroPipeline:

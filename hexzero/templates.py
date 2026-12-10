@@ -18,6 +18,7 @@ from typing import Any
 
 from .config import META_SECTION, Config, config_from_dict, validate
 from .runtime import BASE_TEMPLATES_DIR
+from .fileio import replace_file
 
 TEMPLATES_DIR = "templates"
 LEGACY_DIR = "configs"                # name of the folder before version 0.3
@@ -332,7 +333,7 @@ class TemplateStore:
         path = self.dir / f"{name}.toml"
         tmp = path.with_name(f".{name}.{os.getpid()}.tmp")
         tmp.write_text(text, encoding="utf-8")
-        tmp.replace(path)
+        replace_file(tmp, path)
         return self.read(name)
 
     def _meta(self, name: str) -> dict:
@@ -365,7 +366,7 @@ class TemplateStore:
                 raise TemplateError(f"invalid template: {exc}") from exc
             tmp = p.with_name(f".{name}.{os.getpid()}.tmp")
             tmp.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
-            tmp.replace(p)
+            replace_file(tmp, p)
             return self.read(name)
         if values is None:
             values = config_from_dict(tomllib.loads(p.read_text(encoding="utf-8"))).to_dict()

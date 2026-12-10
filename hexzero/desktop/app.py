@@ -25,6 +25,7 @@ from ..services import ServiceError, Services, available_devices
 from . import theme
 from .theme import px
 from .widgets import Tasks, Tooltip
+from ..fileio import replace_file
 
 log = logging.getLogger("hexalphazero.gui")
 SOURCE_URL = "https://github.com/AVAtric/HexAlphaZero"
@@ -52,7 +53,7 @@ class Settings:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            replace_file(tmp, self.path)
         except OSError as exc:
             log.warning("could not save settings: %s", exc)
 

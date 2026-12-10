@@ -14,6 +14,7 @@ import torch
 
 from .config import Config, ModelConfig, config_from_dict
 from .network import HexNet
+from .fileio import replace_file
 
 log = logging.getLogger("hexzero")
 
@@ -101,7 +102,7 @@ def save_checkpoint(path: Path, model: HexNet, cfg: Config, iteration: int, extr
     }
     tmp = path.with_name(path.name + ".tmp")
     torch.save(payload, tmp)
-    tmp.replace(path)
+    replace_file(tmp, path)
 
 
 def load_checkpoint(path: str | Path, device: torch.device | str = "cpu") -> dict:
