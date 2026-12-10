@@ -142,9 +142,16 @@ def _coerce(value: Any, current: Any, name: str) -> Any:
     return str(value) if not isinstance(value, str) else value
 
 
+META_SECTION = "meta"  # template metadata (description, wizard answers, ...): not part of the configuration
+
+
+def strip_meta(values: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in values.items() if k != META_SECTION}
+
+
 def config_from_dict(values: dict[str, Any]) -> Config:
     cfg = Config()
-    _apply(cfg, values)
+    _apply(cfg, strip_meta(values))
     return cfg
 
 
@@ -172,16 +179,56 @@ def load_config(path: str | os.PathLike | None = None, overrides: list[str] | No
     if path is not None:
         with open(path, "rb") as fh:
             data = json.load(fh) if str(path).lower().endswith(".json") else tomllib.load(fh)
-        _apply(cfg, data)
+        _apply(cfg, strip_meta(data))
     for item in overrides or []:
         _apply(cfg, parse_override(item))
     validate(cfg)
     return cfg
 
 
+DEVICES = ("auto", "cpu", "cuda", "mps")
+
+
 def validate(cfg: Config) -> None:
+    """Reject settings that would crash or silently never work (e.g. a replay buffer that can never
+    reach the size at which training starts)."""
+    t, sp, mc, ev, m = cfg.train, cfg.selfplay, cfg.mcts, cfg.eval, cfg.model
     if not 2 <= cfg.game.board_size <= 26:
         raise ValueError("game.board_size must be in [2, 26]")
+    if cfg.device not in DEVICES and not cfg.device.startswith("cuda:"):
+        raise ValueError(f"device must be one of {', '.join(DEVICES)}")
+    if not cfg.run_name or any(ch in cfg.run_name for ch in "/\\:") or cfg.run_name.startswith("."):
+        raise ValueError("run_name must be a plain name (no '/', '\\', ':' and not starting with '.')")
+    checks = [
+        (m.channels >= 1 and m.blocks >= 1, "model.channels and model.blocks must be >= 1"),
+        (m.se_ratio >= 0, "model.se_ratio must be >= 0"),
+        (min(m.policy_channels, m.value_channels, m.value_hidden) >= 1, "model head sizes must be >= 1"),
+        (t.iterations >= 1, "train.iterations must be >= 1"),
+        (t.batch_size >= 1, "train.batch_size must be >= 1"),
+        (t.lr > 0 and 0 <= t.min_lr <= t.lr, "train.lr must be > 0 and 0 <= train.min_lr <= train.lr"),
+        (t.warmup_steps >= 0, "train.warmup_steps must be >= 0"),
+        (t.weight_decay >= 0 and t.grad_clip >= 0, "train.weight_decay and train.grad_clip must be >= 0"),
+        (t.min_replay_size >= 1, "train.min_replay_size must be >= 1"),
+        (t.replay_capacity >= t.min_replay_size,
+         "train.replay_capacity must be >= train.min_replay_size, otherwise training never starts"),
+        (t.sample_reuse > 0 or t.steps_per_iteration > 0,
+         "train.sample_reuse must be > 0 (or set train.steps_per_iteration)"),
+        (t.checkpoint_keep >= 1, "train.checkpoint_keep must be >= 1"),
+        (sp.games_per_iteration >= 1 and sp.concurrent_games >= 1,
+         "selfplay.games_per_iteration and selfplay.concurrent_games must be >= 1"),
+        (sp.num_workers >= -1, "selfplay.num_workers must be -1 (automatic), 0 (in-process) or more"),
+        (sp.temperature >= 0 and sp.temperature_moves >= 0, "selfplay temperature settings must be >= 0"),
+        (0 <= sp.value_target_q_weight <= 1, "selfplay.value_target_q_weight must be in [0, 1]"),
+        (mc.c_puct_init > 0 and mc.c_puct_base > 0, "mcts.c_puct_init and mcts.c_puct_base must be > 0"),
+        (mc.dirichlet_alpha > 0 and 0 <= mc.dirichlet_epsilon <= 1,
+         "mcts.dirichlet_alpha must be > 0 and mcts.dirichlet_epsilon in [0, 1]"),
+        (ev.every >= 0 and ev.games >= 1 and ev.simulations >= 1, "eval.every >= 0, eval.games and eval.simulations >= 1"),
+        (0 <= ev.gating_threshold <= 1, "eval.gating_threshold must be in [0, 1]"),
+        (ev.baseline_simulations >= 1 and ev.opening_moves >= 0, "eval.baseline_simulations >= 1, eval.opening_moves >= 0"),
+    ]
+    for ok, message in checks:
+        if not ok:
+            raise ValueError(message)
     if cfg.mcts.num_simulations < 1 or cfg.mcts.fast_simulations < 1:
         raise ValueError("simulation counts must be >= 1")
     if not 0.0 <= cfg.mcts.full_search_prob <= 1.0:

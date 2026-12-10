@@ -36,3 +36,6 @@ every = 5
 games = 40
 simulations = 100
 baseline_simulations = 400
+
+[meta]
+description = "Recommended start: 7x7 board, 5x48 network. Learns to beat a 400-simulation MCTS within about 15 iterations; 150 iterations take roughly 1 to 3 hours on a modern 8-core CPU or Apple Silicon Mac."

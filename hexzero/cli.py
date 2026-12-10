@@ -2,9 +2,12 @@
 
 Examples::
 
-    python -m hexzero train --config configs/hex7.toml
-    python -m hexzero train --config configs/hex7.toml --resume
-    python -m hexzero train --config configs/smoke.toml --set train.iterations=3
+    python -m hexzero train --template hex7
+    python -m hexzero train --set run_name=hex7 --resume
+    python -m hexzero train --template smoke --set train.iterations=3
+    python -m hexzero train --config my_settings.toml
+    python -m hexzero templates
+    python -m hexzero insights
     python -m hexzero play  runs/hex7/checkpoints/best.pt --human first
     python -m hexzero arena runs/hex7/checkpoints/best.pt rollout --games 40
     python -m hexzero plot  runs/hex7
@@ -21,7 +24,25 @@ def _cmd_train(args: argparse.Namespace) -> None:
     from .config import load_config
     from .pipeline import AlphaZeroPipeline
 
+    from .templates import LEGACY_DIR, TEMPLATES_DIR, TemplateError, TemplateStore
+
     config = args.config
+    template = None
+    if args.template:
+        if config is not None:
+            sys.exit("error: use either --template or --config")
+        try:
+            config = TemplateStore(Path(".")).path(args.template)
+        except TemplateError as exc:
+            sys.exit(f"error: {exc}. Available: {', '.join(t['name'] for t in TemplateStore(Path('.')).list())}")
+    if config is not None and not Path(config).exists() and Path(config).parent.name == LEGACY_DIR:
+        moved = Path(TEMPLATES_DIR) / Path(config).name
+        if moved.exists():  # the folder was renamed in 0.3
+            print(f"note: '{LEGACY_DIR}/' is now '{TEMPLATES_DIR}/': using {moved} (or use --template {moved.stem})",
+                  file=sys.stderr)
+            config = moved
+    if config is not None and Path(config).suffix == ".toml" and Path(config).parent.name in (TEMPLATES_DIR, LEGACY_DIR):
+        template = Path(config).stem
     if args.resume and config is None:
         # continue with the run's own stored settings (run_name / runs_dir may come from --set)
         stored = load_config(None, args.set).run_dir / "config.json"
@@ -29,7 +50,7 @@ def _cmd_train(args: argparse.Namespace) -> None:
             config = stored
     try:  # configuration mistakes: a short message instead of a traceback
         cfg = load_config(config, args.set)
-        pipeline = AlphaZeroPipeline(cfg, resume=args.resume)
+        pipeline = AlphaZeroPipeline(cfg, resume=args.resume, template=template)
     except (FileExistsError, FileNotFoundError, KeyError, TypeError, ValueError) as exc:
         sys.exit(f"error: {exc.args[0] if isinstance(exc, KeyError) and exc.args else exc}")
     try:
@@ -71,6 +92,43 @@ def _cmd_play(args: argparse.Namespace) -> None:
     print()
     print(state.render())
     print(f"Winner: {'X (first player)' if state.winner == 1 else 'O (second player)'}")
+
+
+def _cmd_templates(args: argparse.Namespace) -> None:
+    from .advisor import estimate
+    from .learning import LearningEngine
+    from .templates import TemplateStore
+
+    knowledge = LearningEngine(args.root).knowledge()
+    for t in TemplateStore(args.root).list():
+        if "error" in t:
+            print(f"{t['name']:<16} ERROR {t['error']}")
+            continue
+        v = t["values"]
+        est = estimate(v, knowledge)
+        kind = "base" if t["base"] else ("adaptive" if t["adaptive"] else "user")
+        print(f"{t['name']:<16} {kind:<8} {v['game']['board_size']}x{v['game']['board_size']}  "
+              f"net {v['model']['blocks']}x{v['model']['channels']:<4} sims {v['mcts']['num_simulations']:<5} "
+              f"iterations {v['train']['iterations']:<5} ~{est['total_hours']:.1f} h ({est['confidence']})")
+        if t.get("description"):
+            print(f"{'':<16} {t['description']}")
+
+
+def _cmd_insights(args: argparse.Namespace) -> None:
+    from .learning import LearningEngine
+
+    k = LearningEngine(args.root).knowledge()
+    print(f"Learned from {k['runs_analysed']} run(s), {k['iterations_analysed']} iterations.")
+    for model, info in k["speed"].items():
+        if "note" in info:
+            print(f"  {model}: {info['note']}")
+    if not k["insights"]:
+        print("No findings yet: they appear once runs have produced enough data.")
+    for ins in k["insights"]:
+        print(f"\n[{ins['confidence']}] {ins['title']}")
+        print(f"  {ins['detail']}")
+        if ins.get("changes"):
+            print("  recommended: " + ", ".join(f"{k}={v}" for k, v in ins["changes"].items()))
 
 
 def _make_player(spec: str, sims: int, device: str, name: str):
@@ -148,12 +206,21 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("train", help="run the AlphaZero training loop")
-    p.add_argument("--config", type=Path, default=None, help="TOML config file")
+    p.add_argument("--template", default=None, help="name of a template in templates/ (e.g. hex7)")
+    p.add_argument("--config", type=Path, default=None, help="TOML config file (any path)")
     p.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
                    help="override a config value (repeatable)")
     p.add_argument("--resume", action="store_true",
                    help="continue the run in <runs_dir>/<run_name> (without --config: with its stored settings)")
     p.set_defaults(func=_cmd_train)
+
+    p = sub.add_parser("templates", help="list the training templates with time estimates")
+    p.add_argument("--root", type=Path, default=Path("."), help="project directory")
+    p.set_defaults(func=_cmd_templates)
+
+    p = sub.add_parser("insights", help="show what the software has learned from past training runs")
+    p.add_argument("--root", type=Path, default=Path("."), help="project directory")
+    p.set_defaults(func=_cmd_insights)
 
     p = sub.add_parser("play", help="play against a trained network in the terminal")
     p.add_argument("checkpoint", type=Path)
@@ -179,7 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="interface to bind (0.0.0.0 makes the GUI reachable from other machines)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="do not open a browser window")
-    p.add_argument("--root", type=Path, default=Path("."), help="project directory (contains runs/, configs/)")
+    p.add_argument("--root", type=Path, default=Path("."), help="project directory (contains runs/, templates/)")
     p.set_defaults(func=_cmd_gui)
 
     p = sub.add_parser("plot", help="plot metrics.jsonl of a run to metrics.png")
@@ -194,7 +261,7 @@ def main(argv: list[str] | None = None) -> None:
         value = getattr(args, name, None)
         if value is not None and str(value) not in ("rollout", "random") and not Path(value).is_file():
             sys.exit(f"error: checkpoint not found: {value}\n"
-                     f"Train first, e.g.  python -m hexzero train --config configs/hex7.toml")
+                     f"Train first, e.g.  python -m hexzero train --template hex7")
     args.func(args)
 
 

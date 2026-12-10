@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import platform
 import shutil
 import signal
 import threading
@@ -21,13 +22,20 @@ from .evaluator import NeuralEvaluator, RolloutEvaluator
 from .network import HexNet, count_parameters
 from .replay_buffer import ReplayBuffer
 from .selfplay import SelfPlayEngine
-from .trainer import Trainer
+from .trainer import NonFiniteLoss, Trainer
 from .utils import MetricsWriter, load_checkpoint, resolve_device, save_checkpoint, seed_everything, setup_logging
 
 log = logging.getLogger("hexzero")
 
 STOP_FILE = "STOP"          # create this file in the run directory to stop after the current iteration
 STATUS_FILE = "status.json"
+TEMPLATE_FILE = "template.json"  # which template a run was started from (for the learning engine and the GUI)
+MAX_RECOVERIES = 3          # automatic learning-rate reductions after a diverged loss before giving up
+
+
+def machine_id() -> str:
+    """Coarse hardware fingerprint, so speed measurements from different computers are not mixed."""
+    return f"{platform.system()}-{platform.machine()}-{os.cpu_count() or 0}cpu"
 
 
 def write_json_atomic(path: Path, data) -> None:
@@ -39,8 +47,9 @@ def write_json_atomic(path: Path, data) -> None:
 
 
 class AlphaZeroPipeline:
-    def __init__(self, cfg: Config, resume: bool = False):
+    def __init__(self, cfg: Config, resume: bool = False, template: str | None = None):
         self.cfg = cfg
+        self.recoveries = 0
         self.run_dir = cfg.run_dir
         self.ckpt_dir = self.run_dir / "checkpoints"
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -67,14 +76,41 @@ class AlphaZeroPipeline:
         elif (self.ckpt_dir / "latest.pt").exists():
             raise FileExistsError(f"{self.run_dir} already contains a run; pass --resume or choose another run_name")
 
-        with open(self.run_dir / "config.json", "w", encoding="utf-8") as fh:
-            json.dump(cfg.to_dict(), fh, indent=2)
+        self._write_config()
+        if template and not (resume and (self.run_dir / TEMPLATE_FILE).exists()):
+            write_json_atomic(self.run_dir / TEMPLATE_FILE, {"template": template, "created": time.time()})
         self.metrics = MetricsWriter(self.run_dir, cfg.tensorboard)
         self.selfplay = SelfPlayEngine(cfg, self.device)
         log.info("device=%s parameters=%s board=%dx%d run_dir=%s", self.device,
                  f"{count_parameters(self.model):,}", cfg.game.board_size, cfg.game.board_size, self.run_dir)
 
     # ------------------------------------------------------------ helpers
+    def _write_config(self) -> None:
+        with open(self.run_dir / "config.json", "w", encoding="utf-8") as fh:
+            json.dump(self.cfg.to_dict(), fh, indent=2)
+
+    def _recover_from_divergence(self, it: int, exc: Exception) -> None:
+        """Self-healing: restore the last good weights and halve the learning rate. The new rate is
+        stored in config.json, so a resumed run keeps it, and the learning engine learns from it."""
+        self.recoveries += 1
+        if self.recoveries > MAX_RECOVERIES:
+            raise RuntimeError(f"training diverged {self.recoveries} times ({exc}); lower train.lr") from exc
+        t = self.cfg.train
+        old = t.lr
+        t.lr = old / 2
+        t.min_lr = min(t.min_lr, t.lr)
+        latest = self.ckpt_dir / "latest.pt"
+        source = latest if latest.exists() else self.ckpt_dir / "best.pt"
+        ckpt = load_checkpoint(source, self.device)
+        self.model.load_state_dict(ckpt["model"])
+        if "trainer" in ckpt:
+            self.trainer.load_state_dict(ckpt["trainer"])
+        else:  # no optimiser state yet: start a fresh one with the new rate
+            self.trainer = Trainer(self.model, t, self.device, self.trainer.total_steps_hint)
+        self._write_config()
+        log.warning("iter %d | %s: restored %s and lowered the learning rate %.2e -> %.2e "
+                    "(automatic recovery %d/%d)", it, exc, source.name, old, t.lr, self.recoveries,
+                    MAX_RECOVERIES)
     def _expected_steps_per_iteration(self) -> int:
         t, sp, mc = self.cfg.train, self.cfg.selfplay, self.cfg.mcts
         if t.steps_per_iteration > 0:
@@ -157,7 +193,7 @@ class AlphaZeroPipeline:
         self._status_data = {"run_name": cfg.run_name, "pid": os.getpid(), "started": time.time(),
                              "iterations": cfg.train.iterations, "board_size": cfg.game.board_size,
                              "start_iteration": self.start_iteration, "device": str(self.device),
-                             "selfplay_workers": self.selfplay.workers}
+                             "selfplay_workers": self.selfplay.workers, "machine": machine_id()}
         self._status("running", "starting", self.start_iteration)
         restore = self._install_signal_handlers()
         if self.start_iteration == 0 and not (self.ckpt_dir / "best.pt").exists():
@@ -238,9 +274,14 @@ class AlphaZeroPipeline:
             indices = None
             if cfg.train.replay_window_iterations > 0:
                 indices = self.buffer.valid_indices(it - cfg.train.replay_window_iterations + 1)
-            train_stats = self.trainer.train(self.buffer, steps, self.rng, indices)
-            metrics.update({f"train/{k}": v for k, v in train_stats.items()})
-            metrics["train/steps"] = steps
+            try:
+                train_stats = self.trainer.train(self.buffer, steps, self.rng, indices)
+                metrics.update({f"train/{k}": v for k, v in train_stats.items()})
+                metrics["train/steps"] = steps
+            except NonFiniteLoss as exc:
+                self._recover_from_divergence(it, exc)
+                metrics["train/diverged"] = 1.0
+                metrics["train/lr_after_recovery"] = cfg.train.lr
         metrics["train/seconds"] = time.perf_counter() - t1
 
         # 3) evaluation / gating
@@ -250,12 +291,17 @@ class AlphaZeroPipeline:
 
         self._save(it)
         metrics["iteration_seconds"] = time.perf_counter() - t0
+        # context for the learning engine (strings are kept out of TensorBoard by MetricsWriter)
+        metrics.update({"device": str(self.device), "selfplay/workers": self.selfplay.workers,
+                        "machine": machine_id()})
         self.metrics.write(it, metrics)
         if "train/loss" in metrics:
             train_part = "loss %.3f (pi %.3f v %.3f) lr %.2e" % (
                 metrics["train/loss"], metrics["train/policy_loss"], metrics["train/value_loss"], metrics["train/lr"])
         else:
-            train_part = "no training yet (buffer %d < min_replay_size %d)" % (len(self.buffer), cfg.train.min_replay_size)
+            train_part = ("training skipped: the loss diverged, learning rate lowered to %.2e" % cfg.train.lr
+                          if "train/diverged" in metrics else
+                          "no training yet (buffer %d < min_replay_size %d)" % (len(self.buffer), cfg.train.min_replay_size))
         log.info("iter %d | games %d samples %d len %.1f p1win %.2f | %s | %.1f mv/s | %.0fs",
                  it, sp.games, len(sp.value), metrics["selfplay/avg_game_length"],
                  metrics["selfplay/first_player_winrate"], train_part, metrics["selfplay/moves_per_sec"],

@@ -21,8 +21,8 @@ TINY = ["tensorboard=false", "game.board_size=4", "model.channels=8", "model.blo
 @pytest.fixture(scope="module")
 def project(tmp_path_factory) -> Path:
     root = tmp_path_factory.mktemp("project")
-    (root / "configs").mkdir()
-    (root / "configs" / "tiny.toml").write_text('run_name = "tiny"\n[game]\nboard_size = 4\n')
+    (root / "templates").mkdir()
+    (root / "templates" / "tiny.toml").write_text('run_name = "tiny"\n[game]\nboard_size = 4\n')
     cfg = load_config(None, [f"runs_dir={(root / 'runs').as_posix()}", "run_name=tiny", "train.iterations=2", *TINY])
     AlphaZeroPipeline(cfg).run()
     return root
@@ -61,7 +61,6 @@ def test_workspace_listing_and_safety(project):
     ws = Workspace(project)
     runs = ws.runs()
     assert [r["name"] for r in runs] == ["tiny"] and runs[0]["completed"] == 2
-    assert {c["name"] for c in ws.configs()} == {"tiny"}
     labels = {c["label"] for c in ws.checkpoints()}
     assert {"tiny/best", "tiny/latest"} <= labels
     detail = ws.run_detail("tiny")
@@ -133,7 +132,7 @@ def test_http_api(project):
     assert r.status_code == 200 and 0 <= r.json()["best"] < 16
     assert c.post("/api/analyse", json={"player": "runs/tiny/checkpoints/best.pt", "size": 4, "moves": [0, 0]}).status_code == 400
     assert c.get("/api/games/file", params={"path": "../x.json"}).status_code == 403
-    assert c.post("/api/train/start", json={"run_name": "tiny", "config": "configs/tiny.toml"}).status_code == 409
+    assert c.post("/api/train/start", json={"run_name": "tiny", "config": "templates/tiny.toml"}).status_code == 409
     saved = c.post("/api/games/save", json={"size": 4, "moves": [0, 1], "players": ["a", "b"]}).json()
     assert c.get("/api/games/file", params={"path": saved["path"]}).json()["games"][0]["moves"] == [0, 1]
     assert c.get("/api/unknown").status_code == 404

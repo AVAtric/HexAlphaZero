@@ -33,3 +33,6 @@ every = 10
 games = 50
 simulations = 400
 baseline_simulations = 1000
+
+[meta]
+description = "11x11 board (classic tournament size), 10x96 network. Needs a GPU and a day or more of training."

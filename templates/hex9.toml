@@ -32,3 +32,6 @@ every = 10
 games = 50
 simulations = 200
 baseline_simulations = 800
+
+[meta]
+description = "9x9 board, 8x64 network. A GPU (NVIDIA or Apple Silicon) is recommended; expect many hours."

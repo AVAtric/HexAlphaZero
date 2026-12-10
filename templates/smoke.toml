@@ -29,3 +29,6 @@ every = 2
 games = 10
 simulations = 16
 baseline_simulations = 32
+
+[meta]
+description = "Pipeline check on a 5x5 board: 4 tiny iterations, about one minute on any computer. Not meant to produce a strong agent."

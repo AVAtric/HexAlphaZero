@@ -19,6 +19,7 @@
     <div><div class="brand-name">HexAlphaZero</div><div class="brand-sub">AlphaZero for Hex</div></div>
   </div>
   <a href="#overview" data-view="overview">Overview</a>
+  <a href="#templates" data-view="templates">Templates</a>
   <a href="#training" data-view="training">Training</a>
   <a href="#play" data-view="play">Play</a>
   <a href="#arena" data-view="arena">Arena</a>
@@ -42,6 +43,28 @@
     <div class="card"><h2>Networks</h2><div id="ov-ckpts" class="table-wrap"></div></div>
   </section>
 
+  <!-- ============================================================ TEMPLATES -->
+  <section id="view-templates" class="view">
+    <header class="row spread">
+      <div><h1>Templates</h1><p class="muted">A template describes a training run: board, network, search and schedule.
+        Base templates are read-only (copy one to change it). The software learns from every run and improves the estimates and suggestions.</p></div>
+      <div class="row"><button class="primary" id="tp-wizard">New with wizard</button><button id="tp-new">New from scratch</button></div>
+    </header>
+    <div class="layout-side">
+      <div>
+        <div class="card"><h2>Templates</h2><div id="tp-list" class="list"></div></div>
+        <div class="card">
+          <div class="row spread"><h2>What the software has learned</h2></div>
+          <div id="tp-learn-summary" class="muted small-text"></div>
+          <label class="check" style="margin:8px 0"><input type="checkbox" id="tp-auto"> Adapt templates automatically when the evidence is certain</label>
+          <div id="tp-insights" class="list"></div>
+          <details id="tp-changes-wrap" style="margin-top:12px"><summary class="muted">Change history</summary><div id="tp-changes" class="list" style="margin-top:8px"></div></details>
+        </div>
+      </div>
+      <div id="tp-main"></div>
+    </div>
+  </section>
+
   <!-- ============================================================ TRAINING -->
   <section id="view-training" class="view">
     <header><h1>Training</h1><p class="muted">Start, resume and monitor AlphaZero runs. Runs continue when the GUI is closed.</p></header>
@@ -50,6 +73,7 @@
         <div class="card">
           <h2>Start or resume</h2>
           <label>Template<select id="tr-template"></select></label>
+          <div id="tr-template-info" class="muted small-text" style="margin:-4px 0 10px"></div>
           <label>Run name<input id="tr-name" placeholder="hex7"></label>
           <label class="check"><input type="checkbox" id="tr-resume"> Resume an existing run with this name</label>
           <div class="form-grid">

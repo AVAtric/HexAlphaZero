@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -11,8 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .. import __version__
-from .services import (Analyzer, JobManager, ServiceError, TrainingManager, Workspace, available_devices,
-                       opening_statistics)
+from .services import (Analyzer, JobManager, ServiceError, TemplateService, TrainingManager, Workspace,
+                       available_devices, opening_statistics)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -22,6 +23,48 @@ class TrainRequest(BaseModel):
     run_name: str
     resume: bool = False
     overrides: list[str] = Field(default_factory=list)
+
+
+class TemplateCreate(BaseModel):
+    name: str
+    values: dict[str, Any]
+    description: str = ""
+    adaptive: bool = True
+    wizard: dict[str, Any] | None = None
+
+
+class TemplateUpdate(BaseModel):
+    values: dict[str, Any] | None = None
+    text: str | None = None              # raw TOML from the text editor
+    description: str | None = None
+    adaptive: bool | None = None
+
+
+class TemplateCopy(BaseModel):
+    new_name: str
+
+
+class TemplateApply(BaseModel):
+    changes: dict[str, Any]
+    reason: str = ""
+    insight: str | None = None
+
+
+class ValuesRequest(BaseModel):
+    values: dict[str, Any]
+
+
+class WizardRequest(BaseModel):
+    goal: str = "casual"
+    board_size: int = Field(default=7, ge=3, le=19)
+    hours: float = Field(default=2.0, gt=0, le=1440)
+    device: str = "auto"
+    name: str | None = None
+    description: str | None = None
+
+
+class LearningSettings(BaseModel):
+    auto_adapt: bool
 
 
 class StopRequest(BaseModel):
@@ -75,6 +118,7 @@ def create_app(root: Path) -> FastAPI:
     training = TrainingManager(ws)
     analyzer = Analyzer(ws)
     jobs = JobManager(ws, analyzer)
+    templates = TemplateService(ws)
     app = FastAPI(title="HexAlphaZero", version=__version__)
 
     @app.exception_handler(ServiceError)
@@ -94,9 +138,59 @@ def create_app(root: Path) -> FastAPI:
     def set_analysis_device(req: DeviceRequest):
         return analyzer.set_device(req.device)
 
-    @app.get("/api/configs")
-    def configs():
-        return ws.configs()
+    # ------------------------------------------------------------ templates
+    @app.get("/api/templates")
+    def template_list():
+        return templates.list()
+
+    @app.get("/api/templates/schema")
+    def template_schema():
+        return templates.schema()
+
+    @app.post("/api/templates/evaluate")
+    def template_evaluate(req: ValuesRequest):
+        return templates.evaluate(req.values)
+
+    @app.post("/api/templates/wizard")
+    def template_wizard(req: WizardRequest):
+        return templates.wizard(req.model_dump())
+
+    @app.get("/api/templates/{name}")
+    def template_get(name: str):
+        return templates.get(name)
+
+    @app.post("/api/templates")
+    def template_create(req: TemplateCreate):
+        return templates.create(req.name.strip(), req.values, req.description, req.adaptive, req.wizard)
+
+    @app.put("/api/templates/{name}")
+    def template_update(name: str, req: TemplateUpdate):
+        return templates.update(name, req.values, req.description, req.adaptive, req.text)
+
+    @app.post("/api/templates/{name}/copy")
+    def template_copy(name: str, req: TemplateCopy):
+        return templates.copy(name, req.new_name.strip())
+
+    @app.delete("/api/templates/{name}")
+    def template_delete(name: str):
+        return templates.delete(name)
+
+    @app.post("/api/templates/{name}/apply")
+    def template_apply(name: str, req: TemplateApply):
+        return templates.apply(name, req.changes, req.reason, "manual", req.insight)
+
+    # ------------------------------------------------------------ learning
+    @app.get("/api/learning")
+    def learning():
+        return templates.learning_state()
+
+    @app.post("/api/learning/settings")
+    def learning_settings(req: LearningSettings):
+        return templates.set_settings(req.auto_adapt)
+
+    @app.post("/api/learning/revert/{change_id}")
+    def learning_revert(change_id: str):
+        return templates.revert(change_id)
 
     @app.get("/api/runs")
     def runs():

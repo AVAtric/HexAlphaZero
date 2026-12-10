@@ -41,6 +41,10 @@ def compute_loss(model: HexNet, planes: torch.Tensor, target_pi: torch.Tensor, t
                      target_entropy)
 
 
+class NonFiniteLoss(RuntimeError):
+    """The loss became NaN or infinite: the weights diverged (usually a too high learning rate)."""
+
+
 class Trainer:
     def __init__(self, model: HexNet, cfg: TrainConfig, device: torch.device, total_steps_hint: int):
         self.model = model
@@ -72,6 +76,7 @@ class Trainer:
               indices: np.ndarray | None = None) -> dict[str, float]:
         self.model.train()
         sums: dict[str, float] = {}
+        skipped = 0
         for _ in range(steps):
             lr = self.lr_at(self.step)
             for group in self.optimizer.param_groups:
@@ -83,10 +88,20 @@ class Trainer:
                    else contextlib.nullcontext())
             with amp:
                 terms = compute_loss(self.model, planes, pi, v, self.cfg.value_loss_weight)
+            if not torch.isfinite(terms.total).item():
+                self.model.eval()
+                raise NonFiniteLoss(f"loss is {terms.total.item()} at step {self.step} (lr {lr:.2e})")
             self.optimizer.zero_grad(set_to_none=True)
             terms.total.backward()
             grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(),
                                                        self.cfg.grad_clip if self.cfg.grad_clip > 0 else float("inf"))
+            if not math.isfinite(float(grad_norm)):  # one bad batch must not corrupt the weights
+                skipped += 1
+                self.optimizer.zero_grad(set_to_none=True)
+                if skipped > max(3, steps // 4):
+                    self.model.eval()
+                    raise NonFiniteLoss(f"{skipped} steps with invalid gradients (lr {lr:.2e})")
+                continue
             self.optimizer.step()
             self.step += 1
             stats = {
@@ -101,7 +116,11 @@ class Trainer:
             for k, val in stats.items():
                 sums[k] = sums.get(k, 0.0) + val
         self.model.eval()
-        return {k: val / max(1, steps) for k, val in sums.items()}
+        done = max(1, steps - skipped)
+        out = {k: val / done for k, val in sums.items()}
+        if skipped:
+            out["skipped_steps"] = float(skipped)
+        return out
 
     def state_dict(self) -> dict:
         return {"optimizer": self.optimizer.state_dict(), "step": self.step,
