@@ -56,9 +56,10 @@ the pretrained 7x7 network and the base templates are included.
 |---|---|---|
 | macOS 14 or newer, Apple Silicon | `HexAlphaZero-<version>-macos-arm64.zip` | Unzip, move `HexAlphaZero.app` to Applications. The first time: right-click it, **Open**, then **Open** again (the app is not signed with a paid Apple certificate). Or: `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
 | Windows 10/11, x64 | `HexAlphaZero-<version>-windows-x64.zip` | Unzip, double-click `HexAlphaZero.exe`. In the SmartScreen dialog choose **More info**, **Run anyway**. |
-| Windows 11 on ARM | `HexAlphaZero-<version>-windows-arm64.zip` | As above. |
 | Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux-x64.tar.gz` | `tar xzf HexAlphaZero-*-linux-x64.tar.gz`, then `./HexAlphaZero/HexAlphaZero`. The window uses an installed Chrome, Chromium, Edge or Brave; without one the GUI opens in the default browser. |
-| Linux ARM64 | `HexAlphaZero-<version>-linux-arm64.tar.gz` | As above. |
+
+Other systems (Linux or Windows on ARM64, for example) run HexAlphaZero [from source](#installation-from-source);
+the steps are the same. The current version is a beta: please report problems as a GitHub issue.
 
 Started without arguments the application opens its window. Your runs, templates and saved games are
 kept in the folder `HexAlphaZero` in your home folder (choose another with `--root <folder>` or the
@@ -82,7 +83,7 @@ The applications are built and tested for every release by
 | | |
 |---|---|
 | Python | **3.13 recommended** (3.12 to 3.14 work; NumPy 2.5 needs at least 3.12). The commands below pin 3.13 on purpose: a bare `python3 -m venv` uses whatever version happens to be installed. To use another supported version, replace `3.13` in the commands. |
-| OS | macOS 14 (Sonoma) or newer on Apple Silicon, Linux (x86-64 or ARM64), Windows 10/11 (x86-64, or ARM64 with the CPU build of PyTorch). Current PyTorch has no builds for Intel Macs or older macOS versions. |
+| OS | macOS 14 (Sonoma) or newer on Apple Silicon, Linux (x86-64 or ARM64), Windows 10/11 (x86-64, or ARM64 with the CPU build of PyTorch). The ready-made applications cover macOS on Apple Silicon, Windows x64 and Linux x64; ARM64 Linux and Windows use the source installation. Current PyTorch has no builds for Intel Macs or older macOS versions. |
 | Hardware | Any modern CPU is enough for the 5x5 and 7x7 templates. An Apple Silicon or NVIDIA GPU speeds up training of larger networks (9x9, 11x11). |
 | Disk | About 2 GB for PyTorch and the other packages |
 | Tools | [git](https://git-scm.com/downloads) (or download the ZIP from GitHub) |
@@ -268,13 +269,23 @@ started from it keep running in their own process and appear again when the GUI 
 
 | Page | What you can do |
 |---|---|
-| **Overview** | All training runs with live status and progress, background jobs, and every network (checkpoint) in the project. |
+| **Overview** | A getting-started guide (plan your agent, train it, play against it) that shows the next step, all training runs with live status and progress, background jobs, and every network (checkpoint) in the project. |
 | **Templates** | All training templates with the estimated training time on this computer, checks with one-click fixes, and their settings. Create templates with the **wizard** or **from scratch**, copy, edit (form with an explanation for every value, or the TOML file) and delete them. Base templates are read-only; a template used by a running run cannot be deleted. The panel "What the software has learned" lists the findings from past runs with their evidence, the switch for automatic adaptation and the change history with **Revert**. See [Templates](#templates). |
-| **Training** | Start a run from a template (board size, network size, simulations, games per iteration, workers, device, free `section.key=value` overrides); resume a run with more iterations (it continues with its own stored settings; the form fields override them); monitor it live: phase and how long it has been running, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log (including the error of a failed launch). **Stop after iteration** finishes the current iteration and saves; **Kill** ends the process and all its self-play workers at once (resume continues from the last checkpoint). **Switch device** moves a running run to another device (for example from the Apple GPU `mps` to `cpu`): it finishes the current iteration and resumes on the new device (keep the GUI open until then). A run whose process disappeared (crash, `kill -9`, reboot) is shown as **interrupted**. |
-| **Play** | Play X or O against any network, the rollout MCTS or a random player, on any board size from 3x3 to 19x19 (a network plays the size it was trained on; for other sizes the GUI picks a fitting network or the rollout MCTS); human vs human with engine support; or watch two agents play each other. Mode, agents and simulations can be changed in the middle of a game, e.g. to let two agents finish a game you started. Optional analysis overlay: search heatmap, the expected continuation as numbered ghost stones, win-probability bar and graph, top moves with visits, prior and value. Undo, hint and save. |
+| **Training** | Start a run from a template: in simple mode only the number of iterations and the device, in expert mode also board size, network size, simulations, games per iteration, workers, device, free `section.key=value` overrides); resume a run with more iterations (it continues with its own stored settings; the form fields override them); monitor it live: phase and how long it has been running, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log (including the error of a failed launch). **Stop after iteration** finishes the current iteration and saves; **Kill** ends the process and all its self-play workers at once (resume continues from the last checkpoint). **Switch device** moves a running run to another device (for example from the Apple GPU `mps` to `cpu`): it finishes the current iteration and resumes on the new device (keep the GUI open until then). A run whose process disappeared (crash, `kill -9`, reboot) is shown as **interrupted**. A summary in plain words says how strong the agent is so far, and **Play against it** opens the game against its best network. |
+| **Play** | Play X or O against any network, the rollout MCTS or a random player, on any board size from 3x3 to 19x19 (a network plays the size it was trained on; for other sizes the GUI picks a fitting network or the rollout MCTS); human vs human with engine support; or watch two agents play each other. Mode, agents and simulations can be changed in the middle of a game, e.g. to let two agents finish a game you started. Optional analysis overlay: search heatmap, the expected continuation as numbered ghost stones, win-probability bar and graph, top moves with visits, prior and value. Undo, hint and save. In expert mode the **control room** shows how the AI decides (see below). |
 | **Arena** | Simulate matches between any two players (with separate simulation budgets), or a round-robin tournament with Bradley-Terry/Elo ratings. Every opening is played with both colours. |
 | **Game review** | Replay any stored game (your games, matches, tournaments, and the self-play and evaluation games that training stores each iteration) with keyboard control. A network can analyse each position, or the whole game to draw the win-probability graph and list the biggest mistakes. |
 | **Analysis** | Opening statistics from self-play (first-move frequency and win rate per cell), game-length trend, the network's opening policy across checkpoints (how its preferences evolved), and a position explorer: set up any position and see policy, search visits and move values. |
+
+**Expert mode** (switch at the bottom of the sidebar) shows the advanced training settings and the
+control room on the Play page. Without it the pages show only what is needed to create, train and play
+an agent. The control room, inspired by the screens of a match-room for a Go-playing AI, shows for every
+position the AI searches:
+
+- its *intuition*, the move probabilities of the network alone, next to the moves the *search* settled on;
+- the win chance after the search and from the network alone, the search speed and the size and depth of the search tree;
+- how its opinion (win chance and best move) developed while it searched, including when it changed its mind;
+- the lines it considered: the most searched candidate moves with the continuation it expects after each.
 
 The **Play / analysis device** selector at the bottom of the sidebar chooses where Play, Game review,
 Analysis and Arena run their networks: `cpu` (default, lowest latency for small networks), `mps` or `cuda`.

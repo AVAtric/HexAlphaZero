@@ -3,4 +3,4 @@ from .config import Config, load_config
 from .game import HexState, action_to_str, str_to_action
 
 __all__ = ["Config", "HexState", "action_to_str", "load_config", "str_to_action"]
-__version__ = "0.4.0"
+__version__ = "1.0.0b1"  # PEP 440; the git tag is v1.0.0-beta.1 (packaging/version_tag.py)

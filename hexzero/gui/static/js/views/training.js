@@ -1,6 +1,6 @@
 /* Training: start, monitor, stop and resume runs. */
 import { fmt, lineChart } from "../charts.js";
-import { $, Feed, api, approx, duration, esc, pct, runState, setMsg, stat, store, toast, views } from "../core.js";
+import { $, Feed, api, approx, duration, esc, pct, refreshCheckpoints, runState, setMsg, stat, store, toast, views } from "../core.js";
 
 views.training = (() => {
   let selected = null, lastMetricsLen = -1, logPoll, runPoll, monitorDeviceRun = null;
@@ -158,8 +158,26 @@ views.training = (() => {
       monitorDeviceRun = name;
       $("mon-device").value = d.pending_device || (st.device || d.config.device || "auto").split(":")[0];
     }
+    $("mon-summary").innerHTML = plainSummary(state, done, total, evals, ev);
+    $("mon-play").hidden = !done;
     if (d.pending_device) $("mon-status").innerHTML += ` - <b>continues on ${esc(d.pending_device)} after this iteration</b>`;
     if (metrics.length !== lastMetricsLen) { lastMetricsLen = metrics.length; renderCharts(metrics); }
+  }
+
+  /** What the numbers mean, in one or two sentences for people who are not into machine learning. */
+  function plainSummary(state, done, total, evals, ev) {
+    if (!done) return state === "running" ? "The agent is playing its first games against itself. The first results appear after the first iteration." : "";
+    const vsRollout = ev["eval/vs_rollout_score"];
+    const parts = [];
+    if (vsRollout !== undefined) {
+      const first = evals.find(m => m["eval/vs_rollout_score"] !== undefined)["eval/vs_rollout_score"];
+      const verdict = vsRollout >= 0.9 ? "clearly stronger than" : vsRollout >= 0.6 ? "stronger than" : vsRollout >= 0.4 ? "about as strong as" : "still weaker than";
+      parts.push(`In its last test the agent scored <b>${pct(vsRollout)}</b> against a fixed search engine (Monte-Carlo search with random games): it is <b>${verdict}</b> that opponent`
+        + (evals.length > 1 && first !== undefined ? ` (first test: ${pct(first)}).` : "."));
+    } else parts.push("The first strength test comes after the next evaluation.");
+    if (state === "finished") parts.push("Training is finished: press <b>Play against it</b> to try it.");
+    else if (state === "running") parts.push(`${total - done} of ${total} iterations to go; you can already play against the current network.`);
+    return parts.join(" ");
   }
 
   async function updateLog() {
@@ -185,6 +203,13 @@ views.training = (() => {
         $("tr-template").onchange = applyTemplate;
         $("tr-resume").onchange = syncResume;
         $("tr-start").onclick = start;
+        $("mon-play").onclick = async () => {
+          await refreshCheckpoints();
+          const base = `runs/${selected}/checkpoints/`;
+          const ckpt = [`${base}best.pt`, `${base}latest.pt`].find(p => store.checkpoints.some(c => c.path === p));
+          if (ckpt) location.hash = "#play?agent=" + encodeURIComponent(ckpt);
+          else toast("This run has no saved network yet.", true);
+        };
         $("mon-stop").onclick = async () => {
           try { await api.post(`/api/train/${encodeURIComponent(selected)}/stop`, { force: false }); toast("The run stops after the current iteration."); }
           catch (e) { toast(e.message, true); }

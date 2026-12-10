@@ -8,6 +8,7 @@
 #            HexAlphaZero/hexalphazero-cli.exe   (command line; also used for training processes)
 #   Linux    HexAlphaZero/HexAlphaZero          (window, and the command line)
 # A folder build (not one-file): PyTorch is large and unpacking it at every start would be slow.
+import re
 import sys
 from pathlib import Path
 
@@ -17,6 +18,8 @@ ROOT = Path(SPECPATH).parent
 PKG = ROOT / "hexzero"
 sys.path.insert(0, str(ROOT))
 from hexzero import __version__  # noqa: E402
+
+BUNDLE_VERSION = re.match(r"\d+\.\d+\.\d+", __version__).group(0)  # macOS wants numbers only
 
 ICONS = ROOT / "packaging" / "icons"
 datas = [(str(PKG / "gui" / "static"), "hexzero/gui/static"),
@@ -52,7 +55,7 @@ coll = COLLECT(*executables, a.binaries, a.datas, name="HexAlphaZero", upx=False
 
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="HexAlphaZero.app", icon=icon, bundle_identifier="io.github.avatric.hexalphazero",
-                 version=__version__,
-                 info_plist={"CFBundleShortVersionString": __version__, "CFBundleVersion": __version__,
-                             "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "12.0",
+                 version=BUNDLE_VERSION,
+                 info_plist={"CFBundleShortVersionString": BUNDLE_VERSION, "CFBundleVersion": BUNDLE_VERSION,
+                             "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "14.0",
                              "NSHumanReadableCopyright": "Copyright (c) 2026 AVAtric. AGPL-3.0 or commercial license."})

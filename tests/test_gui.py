@@ -133,6 +133,12 @@ def test_http_api(project):
     r = c.post("/api/analyse", json={"player": "runs/tiny/checkpoints/best.pt", "size": 4, "moves": [], "simulations": 10})
     assert r.status_code == 200 and 0 <= r.json()["best"] < 16
     assert c.post("/api/analyse", json={"player": "runs/tiny/checkpoints/best.pt", "size": 4, "moves": [0, 0]}).status_code == 400
+    d = c.post("/api/analyse", json={"player": "runs/tiny/checkpoints/best.pt", "size": 4, "moves": [5],
+                                     "simulations": 40, "detail": True}).json()
+    # control room: the search is recorded while it develops, ending at the full simulation count
+    assert d["trace"][-1]["simulations"] == 40 and d["trace"][-1]["best"] == d["best"]
+    assert [t["simulations"] for t in d["trace"]] == sorted(t["simulations"] for t in d["trace"])
+    assert d["tree"]["nodes"] >= 2 and d["lines"] and d["lines"][0]["line"][0] == d["lines"][0]["move"]
     assert c.get("/api/games/file", params={"path": "../x.json"}).status_code == 403
     assert c.post("/api/train/start", json={"run_name": "tiny", "template": "tiny"}).status_code == 409
     assert c.post("/api/train/start", json={"run_name": "x", "config": "templates/tiny.toml"}).status_code == 422

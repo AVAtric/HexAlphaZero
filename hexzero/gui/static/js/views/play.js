@@ -1,11 +1,11 @@
 /* Play against a network with live analysis. */
 import { HexBoard, winningChain, boardFromMoves, moveName } from "../hexboard.js";
 import { fmt, lineChart } from "../charts.js";
-import { $, api, checkpointSize, clampSize, esc, fitAgent, pct, refreshCheckpoints, sentence, setMsg, sleep, store, toast, views } from "../core.js";
+import { $, api, checkpointSize, clampSize, esc, fitAgent, isExpert, pct, refreshCheckpoints, sentence, setMsg, sleep, store, toast, views } from "../core.js";
 
 views.play = (() => {
   const g = { size: 7, moves: [], mode: "human-x", agents: ["", ""], sims: 400, over: false, values: {}, analysis: null, token: 0, paused: false };
-  let board, initialised = false;
+  let board, initialised = false, crBoards = null, crShown = null;
 
   const board_ = () => boardFromMoves(g.moves, g.size);
   const toPlay = () => (g.moves.length % 2 === 0 ? 1 : -1);
@@ -43,6 +43,52 @@ views.play = (() => {
     $("pl-auto").textContent = g.paused ? "Resume" : "Pause";
     const shown = a || (g.lastSearch && g.lastSearch.ply < g.moves.length && !g.over ? g.lastSearch : null);
     renderInfo(a || (shown && shown.data), a ? "" : shown ? `Search before move ${shown.ply + 1} (${moveName(g.moves[shown.ply], g.size)} was played):` : "");
+    renderControlRoom(a ? g.analysis : shown);
+  }
+
+  /* ---------------------------------------------------------------- control room
+     What the AI "thinks", inspired by the screens of the AlphaGo control room: its first intuition
+     (the network's move probabilities) next to the result of the search, how its opinion developed
+     while it searched, and the lines it considered. */
+  function renderControlRoom(entry) {
+    if (!isExpert()) return;
+    const d = entry && entry.data;
+    if (!d || !d.trace) {
+      if (!d) { crShown = null; $("pl-control-body").innerHTML = '<div class="muted">Shown for the next position the AI searches (Expert mode adds these details to every search).</div>'; crBoards = null; }
+      return;
+    }
+    if (crShown === d) return;  // already drawn
+    crShown = d;
+    const n = g.size, side = d.to_play === 1 ? "X" : "O";
+    const base = boardFromMoves(g.moves.slice(0, entry.ply), n);
+    const winPct = v => (50 * (v + 1)).toFixed(0) + "%";
+    const switches = [];
+    d.trace.forEach((t, i) => { if (i && t.best !== d.trace[i - 1].best) switches.push(`${moveName(d.trace[i - 1].best, n)} &rarr; ${moveName(t.best, n)} after ${t.simulations}`); });
+    const sps = d.seconds ? Math.round(d.simulations / d.seconds) : 0;
+    $("pl-control-body").innerHTML = `
+      <div class="cr-boards">
+        <figure><div id="cr-prior" class="cr-board"></div><figcaption>Intuition: the network alone</figcaption></figure>
+        <figure><div id="cr-visits" class="cr-board"></div><figcaption>After ${d.simulations} simulations of search</figcaption></figure>
+      </div>
+      <div class="cr-stats">
+        <div><div class="k">Win chance ${side}</div><div class="v">${winPct(d.value)}</div></div>
+        <div><div class="k">Network alone</div><div class="v">${winPct(d.net_value)}</div></div>
+        <div><div class="k">Positions / s</div><div class="v">${sps.toLocaleString()}</div></div>
+        <div><div class="k">Tree: nodes, depth</div><div class="v">${d.tree.nodes}, ${d.tree.depth}</div></div>
+      </div>
+      <div id="cr-trace" class="chart small"></div>
+      <div class="cr-switch">${switches.length ? "Changed its mind: " + switches.join("; ") : `Kept ${moveName(d.best, n)} as the best move throughout the search.`}</div>
+      <h2 style="margin-top:12px">Lines it considered <span class="muted small-text">search / intuition / win chance</span></h2>
+      ${d.lines.map(l => `<div class="cr-line"><span class="mv">${moveName(l.move, n)}</span>
+        <span class="bar" title="share of the search"><div style="width:${100 * l.share}%"></div></span>
+        <span class="nums" title="share of the search / network intuition / win chance">${pct(l.share)} / ${pct(l.prior)} / ${l.q === null ? "-" : winPct(l.q)}</span>
+        <span class="seq">${l.line.slice(1, 7).map(m => moveName(m, n)).join(" ")}</span></div>`).join("")}`;
+    crBoards = { prior: new HexBoard("cr-prior", n, { radius: 12, coords: false }), visits: new HexBoard("cr-visits", n, { radius: 12, coords: false }) };
+    const top = arr => { const m = Math.max(...arr, 1e-9); return arr.map(v => v / m); };
+    crBoards.prior.render({ board: base, heat: top(d.prior), toPlay: d.to_play });
+    crBoards.visits.render({ board: base, heat: top(d.visits), pv: [d.best], toPlay: d.to_play });
+    lineChart("cr-trace", [{ name: `win chance ${side}`, points: d.trace.map(t => [t.simulations, (t.value + 1) / 2]), color: d.to_play === 1 ? "#e5484d" : "#3e8ef7" }],
+      { yMin: 0, yMax: 1, refLines: [{ y: 0.5 }], xLabel: "simulations", height: 140, title: "Opinion while searching" });
   }
 
   function latestValueX() {
@@ -64,7 +110,7 @@ views.play = (() => {
 
   async function analyse(player, sims) {
     const token = g.token, ply = g.moves.length;
-    const data = await api.post("/api/analyse", { player, size: g.size, moves: g.moves, simulations: sims });
+    const data = await api.post("/api/analyse", { player, size: g.size, moves: g.moves, simulations: sims, detail: isExpert() });
     if (token !== g.token || ply !== g.moves.length) return null;  // stale
     g.analysis = g.lastSearch = { ply, data };
     if (data.value !== null && data.value !== undefined) g.values[ply] = data.value * data.to_play;
@@ -166,6 +212,7 @@ views.play = (() => {
         $("pl-auto").onclick = () => { g.paused = !g.paused; g.token++; afterMove(); };
         $("pl-heat").onchange = () => { if ($("pl-heat").checked && isHumanTurn()) afterMove(); else render(); };
         $("pl-coords").onchange = () => board.setCoords($("pl-coords").checked);
+        window.addEventListener("expertchange", () => { crShown = null; render(); });
         $("pl-mode").onchange = () => {
           const ava = $("pl-mode").value === "ava";
           $("pl-agent-b-wrap").hidden = !ava;

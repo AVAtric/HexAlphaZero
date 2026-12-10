@@ -97,6 +97,7 @@ class AnalyseRequest(BaseModel):
     to_play: int | None = None        # ... with the side to move (+1 / -1)
     simulations: int = Field(default=200, ge=0, le=20000)
     seed: int | None = None
+    detail: bool = False              # add trace, candidate lines and tree size (control room)
 
 
 class MatchRequest(BaseModel):
@@ -267,7 +268,8 @@ def create_app(root: Path) -> FastAPI:
     # ------------------------------------------------------------ play / analysis
     @app.post("/api/analyse")
     def analyse(req: AnalyseRequest):
-        return analyzer.analyse(req.player, req.size, req.moves, req.simulations, req.seed, req.board, req.to_play)
+        return analyzer.analyse(req.player, req.size, req.moves, req.simulations, req.seed, req.board, req.to_play,
+                                req.detail)
 
     # ------------------------------------------------------------ games
     @app.get("/api/games")

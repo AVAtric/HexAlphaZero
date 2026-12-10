@@ -1,5 +1,5 @@
 /* Entry point: loads every page module and starts the router and the live connection. */
-import { $, api, esc, live, refreshCheckpoints, route, store, toast } from "./core.js";
+import { $, api, esc, isExpert, live, prefs, refreshCheckpoints, route, setExpert, store, toast } from "./core.js";
 import "./views/overview.js";
 import "./views/templates.js";
 import "./views/training.js";
@@ -25,5 +25,8 @@ api.get("/api/info").then(i => {
     i.analysis_device = sel.value;
   };
 }).catch(() => {});
+setExpert(prefs.get("expert", false));
+$("sys-expert").checked = isExpert();
+$("sys-expert").onchange = ev => setExpert(ev.target.checked);
 live.connect();
 refreshCheckpoints().then(route);

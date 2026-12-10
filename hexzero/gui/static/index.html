@@ -28,6 +28,7 @@
   <div class="sidebar-foot">
     <label title="Device for Play, Analysis, Game review and Arena (training has its own setting)">Play / analysis device
       <select id="sys-device"><option value="cpu">cpu</option><option value="mps">mps</option><option value="cuda">cuda</option></select></label>
+    <label class="check expert-switch" title="Show the advanced settings and the control room (how the AI decides)"><input type="checkbox" id="sys-expert"> Expert mode</label>
     <div id="live-state" class="live off">Connecting...</div>
     <div id="sysinfo"></div>
   </div>
@@ -36,7 +37,11 @@
 <main>
   <!-- ============================================================ OVERVIEW -->
   <section id="view-overview" class="view">
-    <header><h1>Overview</h1><p class="muted">Training runs, background jobs and the networks available in this project.</p></header>
+    <header><h1>Overview</h1><p class="muted">Training runs, background jobs and the networks available in this project. <a href="#overview" id="ov-guide-show" hidden>Show the getting-started guide</a></p></header>
+    <div class="card guide" id="ov-guide" hidden>
+      <div class="row spread"><h2>Your own Hex agent in three steps</h2><button class="small" id="ov-guide-hide" title="Hide this guide (the link at the top brings it back)">Hide</button></div>
+      <ol class="guide-steps" id="ov-guide-steps"></ol>
+    </div>
     <div class="grid-2">
       <div class="card"><h2>Training runs</h2><div id="ov-runs" class="list"></div></div>
       <div class="card"><h2>Background jobs</h2><div id="ov-jobs" class="list"></div></div>
@@ -78,18 +83,19 @@
           <label>Run name<input id="tr-name" placeholder="hex7"></label>
           <label class="check"><input type="checkbox" id="tr-resume"> Resume an existing run with this name</label>
           <div class="form-grid">
-            <label>Board size<input type="number" id="tr-size" min="3" max="19"></label>
-            <label>Iterations<input type="number" id="tr-iters" min="1"></label>
-            <label>Res. blocks<input type="number" id="tr-blocks" min="1"></label>
-            <label>Channels<input type="number" id="tr-channels" min="8" step="8"></label>
-            <label>Simulations<input type="number" id="tr-sims" min="1"></label>
-            <label>Fast sims<input type="number" id="tr-fast" min="1"></label>
-            <label>Games / iter<input type="number" id="tr-games" min="1"></label>
-            <label>Workers<input type="number" id="tr-workers" min="-1" title="-1 = automatic"></label>
-            <label>Eval every<input type="number" id="tr-eval" min="0"></label>
-            <label>Device<select id="tr-device" class="device-select"><option>auto</option><option>cpu</option><option>cuda</option><option>mps</option></select></label>
+            <label title="Number of training rounds; each round plays games, learns from them and tests the result">Iterations<input type="number" id="tr-iters" min="1"></label>
+            <label title="auto picks the fastest device of this computer">Device<select id="tr-device" class="device-select"><option>auto</option><option>cpu</option><option>cuda</option><option>mps</option></select></label>
+            <label class="expert-only">Board size<input type="number" id="tr-size" min="3" max="19"></label>
+            <label class="expert-only">Res. blocks<input type="number" id="tr-blocks" min="1"></label>
+            <label class="expert-only">Channels<input type="number" id="tr-channels" min="8" step="8"></label>
+            <label class="expert-only">Simulations<input type="number" id="tr-sims" min="1"></label>
+            <label class="expert-only">Fast sims<input type="number" id="tr-fast" min="1"></label>
+            <label class="expert-only">Games / iter<input type="number" id="tr-games" min="1"></label>
+            <label class="expert-only">Workers<input type="number" id="tr-workers" min="-1" title="-1 = automatic"></label>
+            <label class="expert-only">Eval every<input type="number" id="tr-eval" min="0"></label>
           </div>
-          <label>Extra overrides <span class="muted">(one <code>section.key=value</code> per line)</span>
+          <p class="muted small-text simple-only">All other settings come from the template. Change them on the Templates page, or turn on Expert mode to adjust them here.</p>
+          <label class="expert-only">Extra overrides <span class="muted">(one <code>section.key=value</code> per line)</span>
             <textarea id="tr-overrides" rows="3" placeholder="train.lr=0.001&#10;mcts.c_puct_init=1.5"></textarea></label>
           <div class="row"><button class="primary" id="tr-start">Start training</button><span id="tr-msg" class="msg"></span></div>
         </div>
@@ -100,6 +106,7 @@
           <div class="row spread">
             <h2 id="mon-title">Select a run</h2>
             <div class="row">
+              <button id="mon-play" class="primary" hidden title="play against the best network of this run">Play against it</button>
               <button id="mon-stop" class="warn" disabled title="finish the current iteration, then stop">Stop after iteration</button>
               <button id="mon-kill" class="danger" disabled title="terminate immediately">Kill</button>
               <select id="mon-device" class="device-select" title="device of this run" disabled><option>auto</option><option>cpu</option><option>mps</option><option>cuda</option></select>
@@ -109,6 +116,7 @@
           <div id="mon-status" class="status-line"></div>
           <div class="progress"><div id="mon-bar"></div></div>
           <div id="mon-stats" class="stats"></div>
+          <p id="mon-summary" class="summary"></p>
         </div>
         <div class="chart-grid" id="mon-charts"></div>
         <div class="card"><div class="row spread"><h2>Log</h2><label class="check"><input type="checkbox" id="mon-follow" checked> follow</label></div><pre id="mon-log" class="log"></pre></div>
@@ -151,6 +159,10 @@
           <div id="pl-msg" class="msg"></div>
         </div>
         <div class="card"><h2>Engine view</h2><div id="pl-info" class="engine"></div></div>
+        <div class="card expert-only" id="pl-control">
+          <h2>Control room <span class="muted small-text">how the AI decides</span></h2>
+          <div id="pl-control-body"><div class="muted">Shown for the next position the AI searches.</div></div>
+        </div>
         <div class="card"><h2>Win probability (X)</h2><div id="pl-wpchart" class="chart small"></div></div>
         <div class="card"><h2>Moves</h2><div id="pl-moves" class="moves"></div></div>
       </div>

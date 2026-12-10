@@ -1,7 +1,9 @@
 name: release
 
-# Builds the desktop application for every supported system and publishes it as a GitHub release.
-# Runs when a version tag (v1.2.3) is pushed; "Run workflow" builds the executables without releasing.
+# Builds the desktop application for macOS (Apple Silicon), Windows x64 and Linux x64 and publishes
+# it as a GitHub release. Runs when a version tag (v1.2.3, or v1.2.3-beta.1 for a pre-release) is
+# pushed; "Run workflow" builds the executables without releasing. Other systems (ARM64 Linux and
+# Windows) are supported from source.
 on:
   push:
     tags: ["v*"]
@@ -20,9 +22,7 @@ jobs:
         include:
           - { name: macos-arm64,   os: macos-15,         torch_index: "" }
           - { name: windows-x64,   os: windows-latest,   torch_index: "https://download.pytorch.org/whl/cpu" }
-          - { name: windows-arm64, os: windows-11-arm,   torch_index: "https://download.pytorch.org/whl/cpu" }
           - { name: linux-x64,     os: ubuntu-22.04,     torch_index: "https://download.pytorch.org/whl/cpu" }
-          - { name: linux-arm64,   os: ubuntu-22.04-arm, torch_index: "https://download.pytorch.org/whl/cpu" }
     defaults:
       run:
         shell: bash
@@ -42,10 +42,12 @@ jobs:
           python -m pip install -r packaging/requirements-build.txt
       - name: Version
         id: version
-        run: echo "version=$(python -c 'import hexzero; print(hexzero.__version__)')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "tag=$(python packaging/version_tag.py)" >> "$GITHUB_OUTPUT"
+          echo "release=$(python packaging/version_tag.py --changelog)" >> "$GITHUB_OUTPUT"
       - name: Check that the tag matches the version
         if: startsWith(github.ref, 'refs/tags/')
-        run: test "${GITHUB_REF_NAME}" = "v${{ steps.version.outputs.version }}"
+        run: test "${GITHUB_REF_NAME}" = "${{ steps.version.outputs.tag }}"
       - name: License check and third-party notices
         run: python packaging/licenses.py notices
       - name: Build the executable
@@ -73,7 +75,7 @@ jobs:
       - name: Package
         id: package
         run: |
-          NAME="HexAlphaZero-${{ steps.version.outputs.version }}-${{ matrix.name }}"
+          NAME="HexAlphaZero-${{ steps.version.outputs.release }}-${{ matrix.name }}"
           cp LICENSE LICENSING.md build/THIRD-PARTY-NOTICES.txt dist/
           cd dist
           case "$RUNNER_OS" in
@@ -118,7 +120,7 @@ jobs:
           merge-multiple: true
       - name: Release notes from CHANGELOG.md
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="$(python3 packaging/version_tag.py --changelog)"
           awk -v v="$VERSION" '$0 ~ "^## " {p = ($2 == v)} p && $0 !~ "^## " {print}' CHANGELOG.md > notes.md
           test -s notes.md
       - name: Publish
@@ -129,6 +131,8 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" assets/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
+            PRERELEASE=""
+            case "$GITHUB_REF_NAME" in *-*) PRERELEASE="--prerelease" ;; esac
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag $PRERELEASE \
               --title "HexAlphaZero ${GITHUB_REF_NAME#v}" --notes-file notes.md
           fi

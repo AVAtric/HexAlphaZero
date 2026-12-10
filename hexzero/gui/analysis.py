@@ -59,6 +59,40 @@ class ModelCache:
             self._models.clear()
 
 
+TRACE_STEPS = 12  # snapshots of the search for the "control room" view
+
+
+def _tree_stats(root) -> tuple[int, int]:
+    """Number of expanded nodes and the depth of the deepest one."""
+    nodes, depth, todo = 0, 0, [(root, 0)]
+    while todo:
+        node, d = todo.pop()
+        if node is None or not node.expanded:
+            continue
+        nodes += 1
+        depth = max(depth, d)
+        todo.extend((child, d + 1) for child in node.children if child is not None)
+    return nodes, depth
+
+
+def _line_from(node, first: int, max_len: int = 10) -> list[int]:
+    """The most visited continuation after the root move ``first``."""
+    line = [first]
+    while node is not None and node.expanded and node.N.sum() > 0 and len(line) < max_len:
+        idx = int(node.N.argmax())
+        line.append(int(node.actions[idx]))
+        node = node.children[idx]
+    return line
+
+
+def _snapshot(tree, simulations: int) -> dict:
+    root = tree.root
+    total = max(root.N.sum(), 1.0)
+    order = root.N.argsort()[::-1][:4]
+    return {"simulations": int(simulations), "value": tree.root_value(), "best": int(root.actions[order[0]]),
+            "top": [{"move": int(root.actions[i]), "share": float(root.N[i] / total)} for i in order]}
+
+
 def replay(size: int, moves: list[int]) -> HexState:
     state = HexState(size)
     for m in moves:
@@ -90,9 +124,12 @@ class Analyzer:
         return self.ws.checkpoint_info(self.ws.resolve(player)).get("board_size")
 
     def analyse(self, player: str, size: int, moves: list[int], simulations: int,
-                seed: int | None = None, board: list[int] | None = None, to_play: int | None = None) -> dict:
+                seed: int | None = None, board: list[int] | None = None, to_play: int | None = None,
+                detail: bool = False) -> dict:
         """Search a position given by ``moves`` (or by ``board`` + ``to_play``).
-        ``simulations == 0`` returns the raw network output only."""
+        ``simulations == 0`` returns the raw network output only. ``detail`` adds how the search
+        developed (``trace``), the best continuation of each candidate move (``lines``) and the size
+        of the search tree (``tree``): the data of the control room view."""
         if board is not None:
             if len(board) != size * size or any(v not in (-1, 0, 1) for v in board):
                 raise ServiceError("board must contain size*size values from {-1, 0, 1}")
@@ -132,7 +169,15 @@ class Analyzer:
                 return result
             tree = MCTS(mcts_cfg, rng)
             tree.set_root(state)
-            tree.search(evaluator, simulations)
+            if detail:  # the same search, paused at a few points to record how its opinion develops
+                trace = []
+                steps = sorted({max(1, round(simulations * k / TRACE_STEPS)) for k in range(1, TRACE_STEPS + 1)})
+                for target in steps:
+                    tree.search(evaluator, target)
+                    trace.append(_snapshot(tree, target))
+                result["trace"] = trace
+            else:
+                tree.search(evaluator, simulations)
         root = tree.root
         visits = np.zeros(n2)
         q = np.full(n2, np.nan)
@@ -153,6 +198,15 @@ class Analyzer:
             "simulations": int(total),
             "seconds": time.perf_counter() - t0,
         })
+        if detail:
+            result["trace"][-1]["best"] = result["best"]  # equal visit counts: the move actually chosen
+            nodes, depth = _tree_stats(root)
+            result["tree"] = {"nodes": nodes, "depth": depth}
+            result["lines"] = [{"move": int(root.actions[i]), "share": float(root.N[i] / total),
+                                "prior": float(root.raw_priors[i]),
+                                "q": float(root.W[i] / root.N[i]) if root.N[i] > 0 else None,
+                                "line": _line_from(root.children[i], int(root.actions[i]))}
+                               for i in order[:4] if root.N[i] > 0]
         return result
 
     def player(self, spec: str, simulations: int, size: int) -> tuple[Player, MCTSConfig | None]:

@@ -198,3 +198,19 @@ export class Feed {
     this.timer = null; this.unsubscribe = null;
   }
 }
+
+// ------------------------------------------------------------------ preferences
+/* Settings of this browser / window (localStorage; the application window keeps them too). */
+const PREFIX = "hexalphazero.";
+export const prefs = {
+  get(key, fallback = null) { try { const v = localStorage.getItem(PREFIX + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch { /* storage disabled */ } },
+};
+
+/* Expert mode shows the advanced settings and the control room; simple mode keeps the pages calm. */
+export function isExpert() { return document.body.classList.contains("expert"); }
+export function setExpert(on) {
+  prefs.set("expert", !!on);
+  document.body.classList.toggle("expert", !!on);
+  window.dispatchEvent(new CustomEvent("expertchange", { detail: !!on }));
+}

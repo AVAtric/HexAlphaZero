@@ -2,6 +2,24 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## 1.0.0-beta.1
+
+The first public beta. HexAlphaZero is easier to use without machine-learning knowledge and shows how its AI decides.
+
+### Highlights
+
+- **Getting-started guide.** The Overview page leads through the three steps to an own agent (plan it with the wizard, train it, play against it), shows which step is next and links each one.
+- **Simple and expert mode.** By default the Training page asks only for a template, a run name, the number of iterations and the device; the switch **Expert mode** in the sidebar shows every setting. The choice is remembered.
+- **Control room (expert mode).** The Play page shows, for every position the AI searches, its intuition (the network alone) next to the result of the search, how its win estimate and its choice developed during the search, when it changed its mind, the size and depth of the search tree and the lines it considered with the continuation it expects. The analysis API returns this with `"detail": true`.
+- **Progress in plain words.** The training monitor says how strong the agent is compared to the fixed test opponent and how this changed since the first test; **Play against it** starts a game against the run's best network.
+
+### Changed
+
+- Ready-made applications for macOS (Apple Silicon), Windows x64 and Linux x64. ARM64 Linux and Windows run from source.
+- Version numbers: the package uses PEP 440 (`1.0.0b1`), tags and release names use semantic versioning (`v1.0.0-beta.1`, `packaging/version_tag.py`); tags with a suffix are published as pre-releases. The version is defined once in `hexzero/__init__.py`.
+- The macOS application declares macOS 14 as minimum (as required by PyTorch).
+- Old releases were removed; this beta replaces them.
+
 ## 0.4.0
 
 HexAlphaZero is now a desktop application: download it for your system, start it, and its window opens.
