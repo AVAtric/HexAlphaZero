@@ -1,9 +1,10 @@
 name: release
 
 # Builds the desktop application for macOS (Apple Silicon), Windows x64 and Linux x64 and publishes
-# it as a GitHub release. Runs when a version tag (v1.2.3, or v1.2.3-beta.1 for a pre-release) is
-# pushed; "Run workflow" builds the executables without releasing. Other systems (ARM64 Linux and
-# Windows) are supported from source.
+# it as a GitHub release with four files: HexAlphaZero-<version>-{win64,OSXarm64,linux64,src}.zip.
+# Runs when a version tag (v1.2.3) is pushed and marks that release as the latest one; a tag with a
+# suffix (v1.2.3-beta.1) becomes a pre-release. "Run workflow" builds everything without releasing.
+# Other systems (ARM64 Linux and Windows) are supported from source.
 on:
   push:
     tags: ["v*"]
@@ -20,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-arm64,   os: macos-15,         torch_index: "" }
-          - { name: windows-x64,   os: windows-latest,   torch_index: "https://download.pytorch.org/whl/cpu" }
-          - { name: linux-x64,     os: ubuntu-22.04,     torch_index: "https://download.pytorch.org/whl/cpu" }
+          - { name: OSXarm64, os: macos-15,       torch_index: "" }
+          - { name: win64,    os: windows-latest, torch_index: "https://download.pytorch.org/whl/cpu" }
+          - { name: linux64,  os: ubuntu-22.04,   torch_index: "https://download.pytorch.org/whl/cpu" }
     defaults:
       run:
         shell: bash
@@ -82,10 +83,10 @@ jobs:
             macOS)   mkdir pkg && mv HexAlphaZero.app LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt pkg/
                      ditto -c -k pkg "$NAME.zip" ;;
             Windows) 7z a -tzip -mx=7 "$NAME.zip" HexAlphaZero LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt > /dev/null ;;
-            *)       tar -czf "$NAME.tar.gz" HexAlphaZero LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt ;;
+            *)       zip -q -r -y "$NAME.zip" HexAlphaZero LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt ;;  # keeps the executable bit
           esac
           ls -la
-          echo "file=dist/$(ls "$NAME".* | head -1)" >> "$GITHUB_OUTPUT"
+          echo "file=dist/$NAME.zip" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
@@ -93,22 +94,25 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  wheel:
+  source:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: python -m pip wheel . --no-deps -w dist
+      - name: Source archive of the tagged repository (.gitattributes excludes IDE files)
+        run: |
+          NAME="HexAlphaZero-$(python3 packaging/version_tag.py --changelog)"
+          git archive --format=zip --prefix="$NAME/" -o "$NAME-src.zip" HEAD
+          unzip -l "$NAME-src.zip" | tail -1
       - uses: actions/upload-artifact@v7
         with:
-          name: wheel
-          path: dist/*.whl
+          name: src
+          path: HexAlphaZero-*-src.zip
+          if-no-files-found: error
+          compression-level: 0
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, wheel]
+    needs: [build, source]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,11 +132,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la assets
+          test "$(ls assets | wc -l)" -eq 4
+          # A full release is marked "Latest" (shown on the repository page); a suffix makes a pre-release.
+          KIND="--latest"
+          case "$GITHUB_REF_NAME" in *-*) KIND="--prerelease --latest=false" ;; esac
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" assets/* --clobber
           else
-            PRERELEASE=""
-            case "$GITHUB_REF_NAME" in *-*) PRERELEASE="--prerelease" ;; esac
-            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag $PRERELEASE \
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag $KIND \
               --title "HexAlphaZero ${GITHUB_REF_NAME#v}" --notes-file notes.md
           fi

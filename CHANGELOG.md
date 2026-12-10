@@ -2,20 +2,18 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## 1.0.0-beta.2
+## 1.0.0
 
-HexAlphaZero now targets Python 3.14 only.
+The first production release. Download the application for your system below (no Python needed), or
+the source code to install it yourself. The README explains everything from the first start to the
+command line.
 
-### Changed
-
-- Python 3.14 is required. The applications are built with Python 3.14, and the tests run on Python 3.14 on Linux, Windows and macOS. Started with an older Python, HexAlphaZero says which version it needs instead of failing later. Source installations need a new environment (see the README, Installation).
-- A failing device-switch test now reports the run's status and log, so problems on a CI runner can be diagnosed.
-
-The changes of 1.0.0-beta.1 are listed below; this release replaces it.
-
-## 1.0.0-beta.1
-
-The first public beta. HexAlphaZero is easier to use without machine-learning knowledge and shows how its AI decides.
+| File | For |
+|---|---|
+| `HexAlphaZero-1.0.0-win64.zip` | Windows 10/11, x64 |
+| `HexAlphaZero-1.0.0-OSXarm64.zip` | macOS 14 or newer, Apple Silicon |
+| `HexAlphaZero-1.0.0-linux64.zip` | Linux x64 |
+| `HexAlphaZero-1.0.0-src.zip` | Source code (Python 3.14) |
 
 ### Highlights
 
@@ -26,10 +24,12 @@ The first public beta. HexAlphaZero is easier to use without machine-learning kn
 
 ### Changed
 
-- Ready-made applications for macOS (Apple Silicon), Windows x64 and Linux x64. ARM64 Linux and Windows run from source.
-- Version numbers: the package uses PEP 440 (`1.0.0b1`), tags and release names use semantic versioning (`v1.0.0-beta.1`, `packaging/version_tag.py`); tags with a suffix are published as pre-releases. The version is defined once in `hexzero/__init__.py`.
+- Python 3.14 is required. The applications are built with Python 3.14, and the tests run on Python 3.14 on Linux, Windows and macOS. Started with an older Python, HexAlphaZero says which version it needs instead of failing later. Source installations need a new environment (see the README, Installation).
+- Ready-made applications for Windows x64, macOS (Apple Silicon) and Linux x64, each as one zip file, plus the source code as a zip file. ARM64 Linux and Windows run from source.
+- Releases are marked as the latest release, so they appear on the repository page; tags with a suffix (`v1.1.0-beta.1`) are published as pre-releases. The version is defined once in `hexzero/__init__.py` (PEP 440, `packaging/version_tag.py` derives the tag).
 - The macOS application declares macOS 14 as minimum (as required by PyTorch).
-- Old releases were removed; this beta replaces them.
+- README: a "Your first agent" section for beginners, the new download files, corrected details.
+- The earlier releases (0.1.0 to 0.4.0 and the 1.0.0 betas) were removed; this release replaces them.
 
 ## 0.4.0
 

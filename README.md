@@ -16,7 +16,7 @@ you train, watch, play against and analyse the agent; every feature is also avai
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/AVAtric/HexAlphaZero)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
 
-- **Contents**: [Features](#features) - [Download](#download) - [Installation from source](#installation-from-source) - [Quick start](#quick-start) -
+- **Contents**: [Features](#features) - [Download](#download) - [Your first agent](#your-first-agent) - [Installation from source](#installation-from-source) - [Quick start](#quick-start) -
   [GUI](#the-gui) - [Templates](#templates) - [How the software learns](#how-the-software-learns) -
   [Command line](#command-line) -
   [How it works](#how-it-works) - [Troubleshooting](#troubleshooting) - [License](#license)
@@ -32,7 +32,11 @@ you train, watch, play against and analyse the agent; every feature is also avai
   network and a fixed MCTS baseline (Elo).
 - Residual network with squeeze-excitation that works on any board size; batched PUCT search with
   virtual loss, tree reuse and playout-cap randomisation; parallel self-play worker processes.
-- **Templates with a wizard**: answer three questions (goal, board size, time budget) and get a complete,
+- **Made for beginners, deep for experts**: a getting-started guide leads from the first template to
+  the first game against your own agent, the training monitor explains progress in plain words, and
+  **Expert mode** adds every setting and a **control room** that shows how the AI decides: its
+  intuition next to the result of its search, how its opinion developed and the lines it considered.
+- **Templates with a wizard**: answer four questions (goal, board size, time budget, device) and get a complete,
   explained training setup, fitted to the speed of your computer. Or create, copy and edit templates in
   a form with an explanation for every value.
 - **Learns from its own use**: every run teaches the software how fast this computer is, which learning
@@ -49,17 +53,19 @@ you train, watch, play against and analyse the agent; every feature is also avai
 
 ## Download
 
-Ready-to-run applications are attached to every [release](https://github.com/AVAtric/HexAlphaZero/releases/latest). No Python installation is needed;
-the pretrained 7x7 network and the base templates are included.
+Download the file for your system from the **[latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest)**.
+The applications need no Python installation; the pretrained 7x7 network and the base templates are included.
 
 | System | File | Start |
 |---|---|---|
-| macOS 14 or newer, Apple Silicon | `HexAlphaZero-<version>-macos-arm64.zip` | Unzip, move `HexAlphaZero.app` to Applications. The first time: right-click it, **Open**, then **Open** again (the app is not signed with a paid Apple certificate). Or: `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
-| Windows 10/11, x64 | `HexAlphaZero-<version>-windows-x64.zip` | Unzip, double-click `HexAlphaZero.exe`. In the SmartScreen dialog choose **More info**, **Run anyway**. |
-| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux-x64.tar.gz` | `tar xzf HexAlphaZero-*-linux-x64.tar.gz`, then `./HexAlphaZero/HexAlphaZero`. The window uses an installed Chrome, Chromium, Edge or Brave; without one the GUI opens in the default browser. |
+| Windows 10/11, x64 | `HexAlphaZero-<version>-win64.zip` | Unzip, open the folder `HexAlphaZero`, double-click `HexAlphaZero.exe`. In the SmartScreen dialog choose **More info**, **Run anyway**. |
+| macOS 14 or newer, Apple Silicon (M1 and newer) | `HexAlphaZero-<version>-OSXarm64.zip` | Unzip, move `HexAlphaZero.app` to Applications. The first time: right-click it, **Open**, then **Open** again (the app is not signed with a paid Apple certificate). Or: `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
+| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux64.zip` | `unzip HexAlphaZero-*-linux64.zip`, then `./HexAlphaZero/HexAlphaZero`. The window uses an installed Chrome, Chromium, Edge or Brave; without one the GUI opens in the default browser. |
+| Source code | `HexAlphaZero-<version>-src.zip` | The repository at this version, for the [installation from source](#installation-from-source). |
 
-Other systems (Linux or Windows on ARM64, for example) run HexAlphaZero [from source](#installation-from-source);
-the steps are the same. The current version is a beta: please report problems as a GitHub issue.
+Linux or Windows on ARM64 and NVIDIA GPUs (CUDA) use the [installation from source](#installation-from-source).
+Intel Macs are not supported (PyTorch no longer publishes builds for them). Problems and ideas are welcome as
+[GitHub issues](https://github.com/AVAtric/HexAlphaZero/issues).
 
 Started without arguments the application opens its window. Your runs, templates and saved games are
 kept in the folder `HexAlphaZero` in your home folder (choose another with `--root <folder>` or the
@@ -71,10 +77,28 @@ hexalphazero-cli.exe train --template hex7  # Windows: the console version next 
 HexAlphaZero.app/Contents/MacOS/HexAlphaZero train --template hex7   # macOS
 ```
 
-The applications train on the CPU, and on a Mac also on the Apple GPU. For an NVIDIA GPU (CUDA), or on
-an Intel Mac (PyTorch no longer publishes builds for it), install from source as described below.
-The applications are built and tested for every release by
+The applications train on the CPU, and on a Mac also on the Apple GPU. For an NVIDIA GPU (CUDA),
+install from source as described below. The applications are built and tested for every release by
 [GitHub Actions](.github/workflows/release.yml) from this repository.
+
+## Your first agent
+
+No programming or machine-learning knowledge is needed. Start HexAlphaZero; the **Overview** page shows
+a guide with three steps and marks the next one:
+
+1. **Plan your agent.** **Open the wizard** and answer four questions: what you want (a quick test, a
+   good agent, or as strong as possible), the board size (7x7 is a good start), how long the computer
+   may train, and on which device. The wizard chooses all settings, explains them and estimates the
+   training time on your computer.
+2. **Train it.** Press **Start training**. The training runs in the background, also when HexAlphaZero
+   is closed, and can be stopped and resumed at any time. The **Training** page shows the progress and
+   says in plain words how strong the agent is so far.
+3. **Play against it.** After the first iteration, **Play against it** opens a game against the best
+   network of your run. **Hint** suggests a move, **Show AI analysis** colours the board by what the AI
+   considers. In the **Arena** your agents play each other and get Elo ratings.
+
+Curious how the AI decides? Switch on **Expert mode** at the bottom of the sidebar: the Play page then
+shows the [control room](#the-gui), and the Training page every setting.
 
 ## Installation from source
 
@@ -94,6 +118,9 @@ The applications are built and tested for every release by
 git clone https://github.com/AVAtric/HexAlphaZero.git
 cd HexAlphaZero
 ```
+
+Or download `HexAlphaZero-<version>-src.zip` from the [latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest),
+unzip it and open a terminal in the unzipped folder.
 
 All further commands are run from this folder.
 
@@ -360,7 +387,7 @@ evaluation and overhead, with a likely range and whether it is based on measurem
 computer) and **checks** such as "training only starts after 3 iterations", "evaluation takes 47 % of
 the time" or "an odd number of evaluation games".
 
-On the command line, `--template NAME` trains with `templates/NAME.toml`, `--config PATH` with any TOML
+On the command line, `--template NAME` trains with the base or own template of that name, `--config PATH` with any TOML
 file, and `--set section.key=value` overrides single values, for example
 `--set mcts.num_simulations=400 --set run_name=exp2`. Frequently used keys:
 
@@ -481,6 +508,7 @@ it stops after the current iteration. Games saved from the GUI go to `saved_game
 
 | Problem | Solution |
 |---|---|
+| `error: HexAlphaZero needs Python 3.14 or newer` | The environment uses an older Python. Create a new one with Python 3.14 ([step 2](#2-create-an-environment-with-python-314)) and install the packages again; in PyCharm select its interpreter. |
 | `python` is an old version or packages are missing | The environment is not active: run `conda activate hexalphazero` or `source .venv/bin/activate` (Windows: `.venv\Scripts\Activate.ps1`) and check `python --version`. |
 | `configs/hex7.toml` not found | The folder is called `templates/` since version 0.3: use `--template hex7` (old `configs/...` paths are redirected automatically when the file exists in `templates/`). |
 | The time estimate is marked "rough" | No run of a similar size has been trained on this computer yet. After the first iterations of a run the estimates are based on measurements. |
