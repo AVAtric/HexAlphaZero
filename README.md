@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AVAtric/HexAlphaZero/releases/latest"><img src="https://img.shields.io/badge/download-1.2.1-brightgreen" alt="Download 1.2.1"></a>
+  <a href="https://github.com/AVAtric/HexAlphaZero/releases/latest"><img src="https://img.shields.io/badge/download-1.3.0-brightgreen" alt="Download 1.3.0"></a>
   <a href="#download"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Windows, macOS, Linux"></a>
   <a href="https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml"><img src="https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source"><img src="https://img.shields.io/badge/python-3.14-blue" alt="Python 3.14"></a>
@@ -49,9 +49,9 @@
     <th>Linux x64 (Ubuntu 22.04+)</th>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/AVAtric/HexAlphaZero/releases/latest/download/HexAlphaZero-1.2.1-win64.zip"><b>HexAlphaZero-1.2.1-win64.zip</b></a></td>
-    <td align="center"><a href="https://github.com/AVAtric/HexAlphaZero/releases/latest/download/HexAlphaZero-1.2.1-OSXarm64.zip"><b>HexAlphaZero-1.2.1-OSXarm64.zip</b></a></td>
-    <td align="center"><a href="https://github.com/AVAtric/HexAlphaZero/releases/latest/download/HexAlphaZero-1.2.1-linux64.zip"><b>HexAlphaZero-1.2.1-linux64.zip</b></a></td>
+    <td align="center"><a href="https://github.com/AVAtric/HexAlphaZero/releases/latest/download/HexAlphaZero-1.3.0-win64.zip"><b>HexAlphaZero-1.3.0-win64.zip</b></a></td>
+    <td align="center"><a href="https://github.com/AVAtric/HexAlphaZero/releases/latest/download/HexAlphaZero-1.3.0-OSXarm64.zip"><b>HexAlphaZero-1.3.0-OSXarm64.zip</b></a></td>
+    <td align="center"><a href="https://github.com/AVAtric/HexAlphaZero/releases/latest/download/HexAlphaZero-1.3.0-linux64.zip"><b>HexAlphaZero-1.3.0-linux64.zip</b></a></td>
   </tr>
   <tr>
     <td>Unzip, open the folder <code>HexAlphaZero</code> and double-click <code>HexAlphaZero.exe</code>. In the SmartScreen dialog choose <b>More info</b>, <b>Run anyway</b>.</td>
@@ -60,7 +60,7 @@
   </tr>
 </table>
 
-The current version is **1.2.1**; all versions and their changes are on the [releases page](https://github.com/AVAtric/HexAlphaZero/releases).
+The current version is **1.3.0**; all versions and their changes are on the [releases page](https://github.com/AVAtric/HexAlphaZero/releases).
 No Python is needed: the pretrained network and the templates are included. Your runs, templates and
 saved games are kept in the folder `HexAlphaZero` in your home folder (**File > Open project folder...**
 chooses another one).

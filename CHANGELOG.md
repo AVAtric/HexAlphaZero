@@ -2,8 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
-
+## 1.3.0
 - **Stone pictures**: the red and blue stones on every board are cut from photos (`img/red.png`,
   `img/blue.png`; `packaging/make_stones.py` makes the board versions), with a light ring on the last move.
 - **Show what the agent thinks is off by default.** Without it the Play page shows only the win
