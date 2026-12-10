@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -53,20 +55,44 @@ def read_json(path: Path, default: Any = None) -> Any:
         return default
 
 
+_JSONL_CACHE: dict[str, tuple[int, int, list[dict]]] = {}  # path -> (inode, bytes parsed, rows)
+_JSONL_LOCK = threading.Lock()
+
+
 def read_jsonl(path: Path) -> list[dict]:
-    rows = []
+    """Rows of a JSON-lines file (``metrics.jsonl``). The pages poll these files every few seconds
+    while a run appends one line per iteration: only the new complete lines are parsed. The returned
+    list is a copy, the row dicts are shared and must not be modified."""
+    key = str(path)
     try:
-        with open(path, encoding="utf-8") as fh:
-            for line in fh:
+        st = os.stat(path)
+    except OSError:
+        with _JSONL_LOCK:
+            _JSONL_CACHE.pop(key, None)
+        return []
+    with _JSONL_LOCK:
+        inode, done, rows = _JSONL_CACHE.get(key, (st.st_ino, 0, []))
+        if inode != st.st_ino or st.st_size < done:  # replaced or truncated: start again
+            done, rows = 0, []
+        if st.st_size > done:
+            try:
+                with open(path, "rb") as fh:
+                    fh.seek(done)
+                    data = fh.read()
+            except OSError:
+                return list(rows)
+            end = data.rfind(b"\n") + 1  # a partially written last line is read next time
+            rows = list(rows)
+            for line in data[:end].splitlines():
                 line = line.strip()
                 if line:
                     try:
                         rows.append(json.loads(line))
-                    except ValueError:  # a partially written last line
+                    except ValueError:
                         pass
-    except OSError:
-        pass
-    return rows
+            done += end
+            _JSONL_CACHE[key] = (st.st_ino, done, rows)
+        return list(rows)
 
 
 def tail_lines(path: Path, lines: int) -> list[str]:

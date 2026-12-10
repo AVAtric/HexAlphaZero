@@ -31,6 +31,7 @@ log = logging.getLogger("hexzero")
 STOP_FILE = "STOP"          # create this file in the run directory to stop after the current iteration
 STATUS_FILE = "status.json"
 TEMPLATE_FILE = "template.json"  # which template a run was started from (for the learning engine and the GUI)
+EVAL_CACHE = 50_000         # network answers cached per evaluation match
 MAX_RECOVERIES = 3          # automatic learning-rate reductions after a diverged loss before giving up
 
 
@@ -155,7 +156,29 @@ class AlphaZeroPipeline:
                      if not (milestone > 0 and (int(p.stem.split("_")[1]) + 1) % milestone == 0)]
         for old in snapshots[: max(0, len(snapshots) - self.cfg.train.checkpoint_keep)]:
             old.unlink()
-        self.buffer.save(self.run_dir / "replay_buffer.npz")
+        # The replay buffer is compressed in the background (zlib releases the GIL): about a second per
+        # iteration less on the critical path. A snapshot is taken now, so the next iteration may change
+        # the buffer while it is written; the previous write is always finished first.
+        self._wait_for_buffer_save()
+        snapshot = self.buffer.snapshot()
+        self._buffer_saver = threading.Thread(target=self._write_buffer, args=(snapshot,), daemon=True,
+                                              name="replay-buffer-save")
+        self._buffer_saver.start()
+
+    def _write_buffer(self, snapshot: dict) -> None:
+        try:
+            ReplayBuffer.write(self.run_dir / "replay_buffer.npz", snapshot)
+        except Exception as exc:  # noqa: BLE001 - reported by _wait_for_buffer_save
+            self._buffer_error = exc
+
+    def _wait_for_buffer_save(self) -> None:
+        saver = getattr(self, "_buffer_saver", None)
+        if saver is not None:
+            saver.join()
+            self._buffer_saver = None
+        error, self._buffer_error = getattr(self, "_buffer_error", None), None
+        if error is not None:
+            raise RuntimeError(f"could not save the replay buffer: {error}") from error
 
     def _save_games(self, name: str, iteration: int, kind: str, records: list[dict],
                     players: tuple[str, str] | None = None) -> None:
@@ -218,6 +241,10 @@ class AlphaZeroPipeline:
         finally:
             for sig, handler in restore.items():
                 signal.signal(sig, handler)
+            try:
+                self._wait_for_buffer_save()
+            except RuntimeError as exc:
+                log.error("%s", exc)
             self._status(final, "")
             self.selfplay.close()
             self.metrics.close()
@@ -312,8 +339,10 @@ class AlphaZeroPipeline:
     def _evaluate(self, it: int) -> dict[str, float]:
         cfg, ev = self.cfg, self.cfg.eval
         out: dict[str, float] = {}
-        cand = Player("candidate", NeuralEvaluator(self.model, self.device, 0), ev.simulations)
-        best = Player("best", NeuralEvaluator(self.best_model, self.device, 0), ev.simulations)
+        # The networks do not change during an evaluation: cache their answers (match games share many
+        # positions, above all after the short random openings). Results are identical, only faster.
+        cand = Player("candidate", NeuralEvaluator(self.model, self.device, EVAL_CACHE), ev.simulations)
+        best = Player("best", NeuralEvaluator(self.best_model, self.device, EVAL_CACHE), ev.simulations)
         res = play_match(cand, best, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it)
         self._save_games(f"eval_iter_{it:04d}.json", it, "evaluation",
                          [{"moves": r["moves"], "winner": r["winner"], "opening": r["opening"],

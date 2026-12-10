@@ -266,6 +266,7 @@ class LearningEngine:
         self.runs_dir = self.root / "runs"
         self.dir = self.root / LEARNING_DIR
         self._cache: tuple[Any, dict] | None = None
+        self._run_cache: dict[str, tuple[tuple, dict | None]] = {}  # run -> (file signature, summary)
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------- settings / change log
@@ -323,16 +324,26 @@ class LearningEngine:
             sig = self._signature()
             if self._cache is not None and self._cache[0] == sig:
                 return self._cache[1]
-            runs = []
+            per_run: dict[str, list] = {}
+            for name, *stat in sig:
+                per_run.setdefault(name, []).append(tuple(stat))
+            runs, cache = [], {}
             if self.runs_dir.is_dir():
                 for run in sorted(self.runs_dir.iterdir()):
                     if run.is_dir():
-                        try:
-                            s = summarize_run(run)
-                        except Exception:  # a damaged run must not stop the learning from the others
-                            s = None
+                        run_sig = tuple(per_run.get(run.name, ()))
+                        cached = self._run_cache.get(run.name)
+                        if cached is not None and cached[0] == run_sig:
+                            s = cached[1]  # unchanged since the last build: only a running run is re-read
+                        else:
+                            try:
+                                s = summarize_run(run)
+                            except Exception:  # a damaged run must not stop the learning from the others
+                                s = None
+                        cache[run.name] = (run_sig, s)
                         if s:
                             runs.append(s)
+            self._run_cache = cache
             k = build_knowledge(runs, machine_id())
             self._cache = (sig, k)
             try:

@@ -31,7 +31,14 @@ class ModelCache:
         self._models: OrderedDict[str, tuple[float, NeuralEvaluator, Any, threading.Lock]] = OrderedDict()
         self._lock = threading.Lock()
 
-    def get(self, rel: str) -> tuple[NeuralEvaluator, Any, threading.Lock]:
+    def mtime(self, rel: str) -> float:
+        path = self.ws.resolve(rel)
+        if not path.exists():
+            raise ServiceError(f"checkpoint {rel!r} not found", 404)
+        return path.stat().st_mtime
+
+    def get(self, rel: str, keep: bool = True) -> tuple[NeuralEvaluator, Any, threading.Lock]:
+        """The network ``rel``; ``keep=False`` loads it without displacing the cached ones (a one-off)."""
         path = self.ws.resolve(rel)
         if not path.exists():
             raise ServiceError(f"checkpoint {rel!r} not found", 404)
@@ -47,6 +54,8 @@ class ModelCache:
         model.to(self.device).eval()
         cfg = config_from_dict(ckpt["config"])
         entry = (mtime, NeuralEvaluator(model, self.device, 100_000), cfg, threading.Lock())
+        if not keep:
+            return entry[1], entry[2], entry[3]
         with self._lock:
             self._models[rel] = entry
             while len(self._models) > self.capacity:
@@ -108,6 +117,10 @@ class Analyzer:
         self.ws = ws
         self.models = ModelCache(ws)
         self._rollout_lock = threading.Lock()
+        # network outputs without search never change for a checkpoint file: the Analysis page asks for
+        # the same ones on every visit
+        self._raw: OrderedDict[tuple, dict] = OrderedDict()
+        self._raw_lock = threading.Lock()
 
     @property
     def device(self) -> str:
@@ -147,7 +160,15 @@ class Analyzer:
             evaluator, mcts_cfg, lock = RolloutEvaluator(1, seed), MCTSConfig(), self._rollout_lock
             simulations = max(simulations, 1)
         else:
-            evaluator, cfg, lock = self.models.get(player)
+            raw_key = None
+            if simulations <= 0:
+                raw_key = (player, self.models.mtime(player), self.models.device, size, tuple(moves),
+                           None if board is None else tuple(board), to_play)
+                with self._raw_lock:
+                    if raw_key in self._raw:
+                        self._raw.move_to_end(raw_key)
+                        return dict(self._raw[raw_key])
+            evaluator, cfg, lock = self.models.get(player, keep=simulations > 0)
             if cfg.game.board_size != size:
                 raise ServiceError(f"this network was trained on {cfg.game.board_size}x{cfg.game.board_size}; "
                                    f"the board is {size}x{size}")
@@ -161,6 +182,11 @@ class Analyzer:
             if simulations <= 0:
                 result["best"] = int(np.argmax(priors[0]))
                 result["value"] = float(values[0])
+                if player not in (RANDOM, ROLLOUT):
+                    with self._raw_lock:
+                        self._raw[raw_key] = dict(result)
+                        while len(self._raw) > 256:
+                            self._raw.popitem(last=False)
                 return result
             tree = MCTS(mcts_cfg, rng)
             tree.set_root(state)

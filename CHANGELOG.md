@@ -2,6 +2,22 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+- **Faster page switching**: every page is prepared in the background shortly after the start, so the
+  first visit no longer waits for it to be built. Network searches run in their own lane and can no
+  longer hold up the lists and charts of the page you switch to; results reach the window faster.
+- **A responsive window while a training runs**: the training process runs at a lower priority than
+  the window (the training itself is not slower when the computer is otherwise idle), the analysis
+  uses at most half of the processor cores, and loading a network for a quick look no longer pushes
+  the others out of memory. The longest pauses of the window dropped from about 0.4 s to below 0.1 s.
+- The Analysis page remembers network answers it already computed, so moving through a game and back
+  is instant.
+- Training runs read their metrics incrementally: pages that show runs no longer re-read the whole
+  history of every run every few seconds, and the learning engine only re-reads runs that changed.
+- Training: positions that occur several times in one batch are evaluated once; the replay buffer is
+  saved in the background (about a second less per iteration); evaluation matches reuse network
+  answers; one synchronisation with the GPU per training step instead of several.
+
 ## 1.3.0
 - **Stone pictures**: the red and blue stones on every board are cut from photos (`img/red.png`,
   `img/blue.png`; `packaging/make_stones.py` makes the board versions), with a light ring on the last move.

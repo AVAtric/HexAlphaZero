@@ -346,3 +346,17 @@ def test_replace_file_waits_for_a_reader_on_windows(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         replace_file(tmp, target, attempts=2, wait=0)
     assert not tmp.exists()
+
+
+def test_read_jsonl_reads_appended_lines_incrementally(tmp_path):
+    from hexzero.services.common import read_jsonl
+    p = tmp_path / "metrics.jsonl"
+    p.write_text('{"iteration": 0}\n{"iteration": 1')
+    assert read_jsonl(p) == [{"iteration": 0}]          # the half-written line is not read yet
+    with open(p, "a") as fh:
+        fh.write('}\n{"iteration": 2}\n')
+    assert [r["iteration"] for r in read_jsonl(p)] == [0, 1, 2]
+    p.write_text('{"iteration": 9}\n')                 # rewritten: read again from the start
+    assert read_jsonl(p) == [{"iteration": 9}]
+    p.unlink()
+    assert read_jsonl(p) == []

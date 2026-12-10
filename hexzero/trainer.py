@@ -88,14 +88,19 @@ class Trainer:
                    else contextlib.nullcontext())
             with amp:
                 terms = compute_loss(self.model, planes, pi, v, self.cfg.value_loss_weight)
-            if not torch.isfinite(terms.total).item():
-                self.model.eval()
-                raise NonFiniteLoss(f"loss is {terms.total.item()} at step {self.step} (lr {lr:.2e})")
             self.optimizer.zero_grad(set_to_none=True)
             terms.total.backward()
             grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(),
                                                        self.cfg.grad_clip if self.cfg.grad_clip > 0 else float("inf"))
-            if not math.isfinite(float(grad_norm)):  # one bad batch must not corrupt the weights
+            # one transfer from the device per step (each .item() would wait for the GPU separately)
+            loss, policy, value, target_entropy, entropy, norm = torch.stack(
+                [terms.total.detach().float(), terms.policy.detach().float(), terms.value.detach().float(),
+                 terms.target_entropy.float(), terms.policy_entropy.float(), grad_norm.float()]).tolist()
+            if not math.isfinite(loss):
+                self.optimizer.zero_grad(set_to_none=True)
+                self.model.eval()
+                raise NonFiniteLoss(f"loss is {loss} at step {self.step} (lr {lr:.2e})")
+            if not math.isfinite(norm):  # one bad batch must not corrupt the weights
                 skipped += 1
                 self.optimizer.zero_grad(set_to_none=True)
                 if skipped > max(3, steps // 4):
@@ -105,12 +110,12 @@ class Trainer:
             self.optimizer.step()
             self.step += 1
             stats = {
-                "loss": terms.total.item(),
-                "policy_loss": terms.policy.item(),
-                "value_loss": terms.value.item(),
-                "policy_kl": terms.policy.item() - terms.target_entropy.item(),
-                "policy_entropy": terms.policy_entropy.item(),
-                "grad_norm": float(grad_norm),
+                "loss": loss,
+                "policy_loss": policy,
+                "value_loss": value,
+                "policy_kl": policy - target_entropy,
+                "policy_entropy": entropy,
+                "grad_norm": norm,
                 "lr": lr,
             }
             for k, val in stats.items():

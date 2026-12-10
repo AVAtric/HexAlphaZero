@@ -133,3 +133,36 @@ def test_cli_reports_config_mistakes_without_traceback(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["train", "--set", "mcts.no_such_key=1"])
     assert str(exc.value.code).startswith("error: unknown config key")
+
+
+def test_evaluator_evaluates_each_distinct_position_once():
+    model = HexNet(ModelConfig(channels=8, blocks=1)).eval()
+    seen = []
+    forward = model.forward
+
+    def counting(x):
+        seen.append(len(x))
+        return forward(x)
+
+    model.forward = counting
+    a, b = HexState(5), HexState(5)
+    b.play(12)
+    ev = NeuralEvaluator(model, "cpu", cache_size=0)
+    priors, values = ev.evaluate([a, b, a.copy(), b.copy()])
+    assert seen == [2]
+    assert np.allclose(priors[0], priors[2]) and np.allclose(priors[1], priors[3])
+    assert values[0] == values[2] and values[1] == values[3]
+    assert priors[1][12] == 0 and np.isclose(priors[1].sum(), 1.0)
+
+
+def test_replay_buffer_snapshot_is_independent(tmp_path):
+    buf = ReplayBuffer(4, 3)
+    buf.add(np.zeros((3, 2, 3, 3), np.int8), np.full((3, 9), 1 / 9, np.float32),
+            np.array([1, 2, 3], np.float32), 0)
+    snap = buf.snapshot()
+    buf.add(np.zeros((2, 2, 3, 3), np.int8), np.full((2, 9), 1 / 9, np.float32),
+            np.array([4, 5], np.float32), 1)
+    ReplayBuffer.write(tmp_path / "b.npz", snap)
+    other = ReplayBuffer(4, 3)
+    other.load(tmp_path / "b.npz")
+    assert other.value[:len(other)].tolist() == [1, 2, 3]

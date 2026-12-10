@@ -75,14 +75,22 @@ class ReplayBuffer:
                 torch.from_numpy(value.copy()))
 
     # ------------------------------------------------------------ persistence
-    def save(self, path: str | Path) -> None:
+    def snapshot(self) -> dict[str, np.ndarray]:
+        """A copy of the contents, oldest sample first (what :meth:`write` stores)."""
+        order = (np.arange(self.size) + (self.pos if self.size == self.capacity else 0)) % self.capacity
+        return {"planes": self.planes[order], "policy": self.policy[order], "value": self.value[order],
+                "iteration": self.iteration[order], "total_added": np.int64(self.total_added),
+                "board_size": np.int64(self.board_size)}
+
+    @staticmethod
+    def write(path: str | Path, snapshot: dict[str, np.ndarray]) -> None:
         path = Path(path)
         tmp = path.with_name(path.name + ".tmp.npz")
-        order = (np.arange(self.size) + (self.pos if self.size == self.capacity else 0)) % self.capacity
-        np.savez_compressed(tmp, planes=self.planes[order], policy=self.policy[order],
-                            value=self.value[order], iteration=self.iteration[order],
-                            total_added=np.int64(self.total_added), board_size=np.int64(self.board_size))
+        np.savez_compressed(tmp, **snapshot)
         replace_file(tmp, path)
+
+    def save(self, path: str | Path) -> None:
+        self.write(path, self.snapshot())
 
     def load(self, path: str | Path) -> None:
         with np.load(path) as data:

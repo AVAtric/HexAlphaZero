@@ -47,7 +47,8 @@ class NeuralEvaluator:
 
         keys: list[bytes] = []
         planes: list[np.ndarray] = []
-        misses: list[int] = []
+        misses: list[list[int]] = []  # per position to evaluate: the batch entries that need it
+        pending: dict[bytes, int] = {}
         for i, s in enumerate(states):
             enc = s.encode()
             # The canonical encoding fully determines the position for the side to move.
@@ -59,10 +60,14 @@ class NeuralEvaluator:
                 priors[i] = s.policy_from_canonical(canon_policy)
                 values[i] = value
                 self.cache_hits += 1
+            elif key in pending:  # the same position twice in one batch (common early in self-play)
+                misses[pending[key]].append(i)
+                self.cache_hits += 1
             else:
+                pending[key] = len(keys)
                 keys.append(key)
                 planes.append(enc)
-                misses.append(i)
+                misses.append([i])
 
         if misses:
             self.calls += 1
@@ -74,10 +79,10 @@ class NeuralEvaluator:
             logits = logits.float().masked_fill((own + opp) > 0, float("-inf"))
             canon = torch.softmax(logits, dim=1).cpu().numpy()
             vals = value.float().cpu().numpy()
-            for j, i in enumerate(misses):
-                s = states[i]
-                priors[i] = s.policy_from_canonical(canon[j])
-                values[i] = vals[j]
+            for j, entries in enumerate(misses):
+                for i in entries:
+                    priors[i] = states[i].policy_from_canonical(canon[j])
+                    values[i] = vals[j]
                 if self.cache_size:
                     self._cache[keys[j]] = (canon[j], float(vals[j]))
             while len(self._cache) > self.cache_size:

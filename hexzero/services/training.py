@@ -19,6 +19,20 @@ from .common import ServiceError, check_device, console_errors, pid_alive, psuti
 from .workspace import Workspace
 
 
+def lower_priority(pid: int) -> None:
+    """Run training below normal priority (POSIX: nice 10; Windows: set at creation). Training uses every
+    core; at normal priority its self-play workers would make the window and the rest of the computer
+    sluggish. With nothing else running it is as fast as before. The self-play workers start seconds later
+    (after PyTorch is imported) and inherit the priority."""
+    if sys.platform == "win32" or psutil is None:
+        return
+    try:
+        proc = psutil.Process(pid)
+        proc.nice(max(proc.nice(), 10))
+    except (psutil.Error, OSError):
+        pass  # not essential
+
+
 @dataclass
 class TrainingProcess:
     run_name: str
@@ -94,8 +108,10 @@ class TrainingManager:
             console.flush()
             kwargs: dict[str, Any] = {}
             if sys.platform == "win32":
-                # own process group (for stopping) and no console window popping up
-                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+                # own process group (for stopping), no console window popping up, and a lower priority
+                # (inherited by the self-play workers) so the window and the computer stay responsive
+                kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+                                           | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
             else:
                 kwargs["start_new_session"] = True  # own process group: kill reaches every worker
             env = os.environ.copy()
@@ -108,6 +124,7 @@ class TrainingManager:
                                         stdin=subprocess.DEVNULL, env=env, **kwargs)
             finally:
                 console.close()
+            lower_priority(proc.pid)
             # Until the pipeline writes its own status (after importing torch etc.) the run is "launching".
             metrics = read_jsonl(run / "metrics.jsonl") if resume else []
             write_json_atomic(run / STATUS_FILE, {

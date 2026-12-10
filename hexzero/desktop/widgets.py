@@ -113,32 +113,42 @@ def winner_of(board: Sequence[int], size: int) -> int:
 
 # ---------------------------------------------------------------- background work
 class Tasks:
-    """Runs blocking work (searches, file scans, network loads) on daemon threads and delivers the
-    result to the Tk main thread. Daemon threads never keep the application alive after its window
-    is closed. With a ``key`` only the newest request of that key reports back."""
+    """Runs blocking work on daemon threads and delivers the result to the Tk main thread. Daemon threads
+    never keep the application alive after its window is closed. With a ``key`` only the newest request
+    of that key reports back.
 
-    def __init__(self, root: tk.Misc, on_error: Callable[[BaseException], None], workers: int = 4):
+    Two lanes: page data (file scans, small computations) and ``heavy`` work (loading networks, searches).
+    A page that is opened never waits behind searches, matches or network loads."""
+
+    POLL_MS = 20
+
+    def __init__(self, root: tk.Misc, on_error: Callable[[BaseException], None], workers: int = 3,
+                 heavy_workers: int = 2):
         self.root = root
         self.on_error = on_error
         self._jobs: queue.Queue = queue.Queue()
+        self._heavy: queue.Queue = queue.Queue()
         self._done: queue.Queue = queue.Queue()
         self._latest: dict[str, int] = {}
         self._counter = 0
         self._closed = False
-        for i in range(workers):
-            threading.Thread(target=self._work, daemon=True, name=f"gui-worker-{i}").start()
+        for lane, count in ((self._jobs, workers), (self._heavy, heavy_workers)):
+            for i in range(count):
+                name = f"gui-{'heavy' if lane is self._heavy else 'worker'}-{i}"
+                threading.Thread(target=self._work, args=(lane,), daemon=True, name=name).start()
         self._poll()
 
     def run(self, fn: Callable[[], Any], done: Callable[[Any], None] | None = None,
-            error: Callable[[BaseException], None] | None = None, key: str | None = None) -> None:
+            error: Callable[[BaseException], None] | None = None, key: str | None = None,
+            heavy: bool = False) -> None:
         self._counter += 1
         if key:
             self._latest[key] = self._counter
-        self._jobs.put((self._counter, key, fn, done, error))
+        (self._heavy if heavy else self._jobs).put((self._counter, key, fn, done, error))
 
-    def _work(self) -> None:
+    def _work(self, lane: queue.Queue) -> None:
         while True:
-            token, key, fn, done, error = self._jobs.get()
+            token, key, fn, done, error = lane.get()
             if key and self._latest.get(key) != token:
                 continue  # superseded before it started
             try:
@@ -150,8 +160,9 @@ class Tasks:
     def _poll(self) -> None:
         if self._closed:
             return
+        deadline = time.perf_counter() + 0.05  # deliver, but never block the window for long
         try:
-            while True:
+            while time.perf_counter() < deadline:
                 token, key, result, exc, done, error = self._done.get_nowait()
                 if key and self._latest.get(key) != token:
                     continue
@@ -164,7 +175,7 @@ class Tasks:
                     self.on_error(e)
         except queue.Empty:
             pass
-        self.root.after(40, self._poll)
+        self.root.after(self.POLL_MS, self._poll)
 
     def close(self) -> None:
         self._closed = True

@@ -159,7 +159,8 @@ class AnalysisPage(Page):
                 caption.configure(text=str(exc))
 
             path = c["path"]
-            self.app.tasks.run(lambda p=path: self.s.analyzer.analyse(p, size, [], 0), done, failed)
+            self.app.tasks.run(lambda p=path: self.s.analyzer.analyse(p, size, [], 0), done, failed,
+                               heavy=True)
 
     # ------------------------------------------------------------ explorer
     def _build_explorer(self, frame: ttk.Frame) -> None:
@@ -285,4 +286,4 @@ class AnalysisPage(Page):
 
         self.ex_info.configure(text="Analysing...", foreground=theme.MUTED)
         self.app.tasks.run(lambda: self.s.analyzer.analyse(spec, n, [], sims, None, board, to_play), done, failed,
-                           key="explorer")
+                           key="explorer", heavy=True)

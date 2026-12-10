@@ -80,6 +80,13 @@ def open_folder(path: Path) -> None:
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def limit_torch_threads() -> None:
+    """The window searches single positions with small networks: a few threads give the lowest latency,
+    and all cores would compete with a training run that uses them already."""
+    import torch
+    torch.set_num_threads(max(1, min(4, (os.cpu_count() or 2) // 2)))
+
+
 class Page(ttk.Frame):
     """Base class of the pages. ``on_show`` runs when the page appears, ``tick`` periodically while
     it is visible (refresh from disk), ``on_hide`` when another page is shown."""
@@ -120,6 +127,7 @@ class App:
         self.tk.report_callback_exception = self._callback_error
         threading.excepthook = self._thread_error
         self.tasks = Tasks(self.tk, self.error)
+        limit_torch_threads()
         self.expert = tk.BooleanVar(value=bool(self.settings.get("expert", False)))
         devices = available_devices()
         self.device = tk.StringVar(value=self.settings.get("play_device") if self.settings.get("play_device") in devices
@@ -140,6 +148,29 @@ class App:
         log.info("HexAlphaZero %s started, project %s", __version__, self.services.root)
         self.show(self.settings.get("page", "overview") if not smoke_test else "overview")
         self.tk.after(TICK_MS, self._tick)
+        if not smoke_test:
+            self.tk.after(800, self._prebuild)
+
+    def _prebuild(self) -> None:
+        """Build the pages not visited yet, one at a time while the window is idle, so that the first
+        visit of every page shows it at once instead of constructing it first."""
+        missing = [name for name, _ in PAGES if name not in self.pages]
+        if not missing:
+            return
+        try:
+            self._create(missing[0])
+        except Exception as exc:  # noqa: BLE001 - it is built again (and reported) when it is opened
+            log.warning("could not prepare page %s: %s", missing[0], exc)
+            return
+        self.tk.after(120, lambda: self.tk.after_idle(self._prebuild))
+
+    def _create(self, name: str) -> "Page":
+        page = self.page_class(name)(self, self.content)
+        page.grid(row=0, column=0, sticky="nsew")
+        if name != self.current:
+            page.grid_remove()
+        self.pages[name] = page
+        return page
 
     # ------------------------------------------------------------ window
     def _set_icon(self) -> None:
@@ -229,11 +260,9 @@ class App:
             except Exception as exc:  # noqa: BLE001
                 self.error(exc)
             self.pages[self.current].grid_remove()
-        if name not in self.pages:
-            page = self.page_class(name)(self, self.content)
-            page.grid(row=0, column=0, sticky="nsew")
-            self.pages[name] = page
         self.current = name
+        if name not in self.pages:
+            self._create(name)
         for n, b in self.nav.items():
             b.configure(style="NavActive.TButton" if n == name else "Nav.TButton")
         self.pages[name].grid()
@@ -278,6 +307,7 @@ class App:
         self._update_project_label()
         self.notify(f"Project folder: {self.services.root}")
         self.show("overview")
+        self.tk.after(800, self._prebuild)
 
     # ------------------------------------------------------------ messages and errors
     def notify(self, text: str, kind: str = "info") -> None:

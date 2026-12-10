@@ -301,7 +301,8 @@ class ReviewPage(Page):
 
         # ``key`` lets a newer request replace an older one (stepping through the game); the whole-game
         # analysis passes none, so none of its steps can be dropped
-        self.app.tasks.run(lambda: self.s.analyzer.analyse(net, size, moves, sims), finished, failed, key=key)
+        self.app.tasks.run(lambda: self.s.analyzer.analyse(net, size, moves, sims), finished, failed, key=key,
+                           heavy=True)
 
     def analyse_current(self) -> None:
         if not self.game or not self.net.get_spec() or self.net.size() != self.data["board_size"]:

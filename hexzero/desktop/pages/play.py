@@ -353,7 +353,7 @@ class PlayPage(Page):
                 self.render()
 
         self.app.tasks.run(lambda: self.s.analyzer.analyse(player, size, moves, sims, None, None, None, detail),
-                           finished, failed, key="play-analyse")
+                           finished, failed, key="play-analyse", heavy=True)
 
     def after_move(self) -> None:
         self.thinking = False
