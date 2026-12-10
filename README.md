@@ -10,7 +10,7 @@ network guides a Monte-Carlo tree search, the search produces better moves than 
 alone, and the network is trained to predict those moves and the game results. A desktop application lets
 you train, watch, play against and analyse the agent; every feature is also available on the command line.
 
-[![Python 3.11-3.14](https://img.shields.io/badge/python-3.11--3.14-blue)](#installation)
+[![Python 3.12-3.14](https://img.shields.io/badge/python-3.12--3.14-blue)](#installation-from-source)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#download)
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
@@ -52,7 +52,7 @@ the pretrained 7x7 network and the base templates are included.
 | macOS 14 or newer, Apple Silicon | `HexAlphaZero-<version>-macos-arm64.zip` | Unzip, move `HexAlphaZero.app` to Applications. The first time: right-click it, **Open**, then **Open** again (the app is not signed with a paid Apple certificate). Or: `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
 | Windows 10/11, x64 | `HexAlphaZero-<version>-windows-x64.zip` | Unzip, double-click `HexAlphaZero.exe`. In the SmartScreen dialog choose **More info**, **Run anyway**. |
 | Windows 11 on ARM | `HexAlphaZero-<version>-windows-arm64.zip` | As above. |
-| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux-x64.tar.gz` | `tar xzf HexAlphaZero-*-linux-x64.tar.gz`, then `./HexAlphaZero/HexAlphaZero`. |
+| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux-x64.tar.gz` | `tar xzf HexAlphaZero-*-linux-x64.tar.gz`, then `./HexAlphaZero/HexAlphaZero`. The window uses an installed Chrome, Chromium, Edge or Brave; without one the GUI opens in the default browser. |
 | Linux ARM64 | `HexAlphaZero-<version>-linux-arm64.tar.gz` | As above. |
 
 Started without arguments the application opens its window. Your runs, templates and saved games are
@@ -76,7 +76,7 @@ The applications are built and tested for every release by
 
 | | |
 |---|---|
-| Python | **3.13 recommended** (3.11 to 3.14 work). The commands below pin 3.13 on purpose: a bare `python3 -m venv` uses whatever version happens to be installed. To use another supported version, replace `3.13` in the commands. |
+| Python | **3.13 recommended** (3.12 to 3.14 work; NumPy 2.5 needs at least 3.12). The commands below pin 3.13 on purpose: a bare `python3 -m venv` uses whatever version happens to be installed. To use another supported version, replace `3.13` in the commands. |
 | OS | macOS 14 (Sonoma) or newer on Apple Silicon, Linux (x86-64 or ARM64), Windows 10/11 (x86-64, or ARM64 with the CPU build of PyTorch). Current PyTorch has no builds for Intel Macs or older macOS versions. |
 | Hardware | Any modern CPU is enough for the 5x5 and 7x7 templates. An Apple Silicon or NVIDIA GPU speeds up training of larger networks (9x9, 11x11). |
 | Disk | About 2 GB for PyTorch and the other packages |
@@ -183,7 +183,7 @@ python -m pip install -r requirements.txt
 ```
 
 This installs current versions of PyTorch, NumPy, FastAPI, uvicorn, psutil, pywebview (the application
-window; on Linux with PySide6 for Qt WebEngine), matplotlib, pytest and httpx2 (see
+window with the system's web engine), matplotlib, pytest and httpx2 (see
 [`requirements.txt`](requirements.txt)).
 
 **GPU support**
@@ -254,7 +254,8 @@ python -m hexzero gui --no-browser --host 0.0.0.0   # only the server, e.g. on a
 
 The interface is a local web application: a small server on this computer (FastAPI) and pages that it
 shows in the application's own window, which uses the system's web engine (WebKit on macOS, Edge
-WebView2 on Windows, Qt WebEngine on Linux). The same pages can therefore also run in any browser, on
+WebView2 on Windows; on Linux an installed Chrome, Chromium, Edge or Brave in app mode, a window without
+tabs and address bar). The same pages can therefore also run in any browser, on
 this or another computer. The server pushes changes over a WebSocket (runs, logs, jobs, templates), so
 the pages update as soon as something happens without polling; the dot at the bottom of the sidebar
 shows the connection. Nothing needs the internet. Closing the window ends the GUI; training runs
@@ -391,20 +392,17 @@ both versions (ideally three runs each) on the same computer.
 
 ## How it works
 
-```
- ┌─────────────┐  samples   ┌───────────────┐  batches  ┌──────────┐
- │  self-play  │──────────▶│ replay buffer │──────────▶│ trainer  │
- │ (MCTS + net)│            └───────────────┘           └────┬─────┘
- └──────▲──────┘                                             │ new weights
-        │            ┌──────────────────────────┐            │
-        └────────────│ arena: vs best, vs MCTS  │◀───────────┘
-                     │ rollout baseline (Elo)   │
-                     └──────────────────────────┘
-```
+<p align="center">
+  <img src="img/system.jpeg" alt="The AlphaZero loop: self-play with MCTS and the network fills a replay buffer, the trainer updates the network, the arena evaluates it against the best network and an MCTS baseline" width="100%">
+</p>
+
+Self-play games, guided by the search and the current network, fill a replay buffer. The trainer
+updates the network from batches of these positions. The arena plays the new network against the
+best one so far and against a fixed MCTS baseline (Elo), and the best network continues the self-play.
 
 | Module | Purpose |
 |---|---|
-| `hexzero/game.py` | Fast engine: flat board, flood-fill win check from the last stone, canonical (player-to-move) encoding via transpose + colour swap, 180° augmentation. Cross-checked against `hex_engine.py` in the tests. |
+| `hexzero/game.py` | Fast engine: flat board, flood-fill win check from the last stone, canonical (player-to-move) encoding via transpose + colour swap, 180° augmentation. Cross-checked against an independent breadth-first search in the tests. |
 | `hexzero/network.py` | Fully convolutional residual network with squeeze-excitation (global pooling). The policy head gives one logit per cell and the value head uses mean+max pooling → tanh. It works for any board size. |
 | `hexzero/mcts.py` | PUCT with the AlphaZero `c_puct(N)` schedule, FPU reduction, root Dirichlet noise, virtual loss, tree reuse, and `batched_search`, which serves leaves of many trees with one network call. |
 | `hexzero/evaluator.py` | Batched NN evaluator with an LRU transposition cache; uniform and random-rollout evaluators (baseline). |
@@ -424,17 +422,22 @@ both versions (ideally three runs each) on the same computer.
 ### Conventions
 
 Player `+1` (X, "white") moves first and connects left–right. Player `-1` (O, "black")
-connects top–bottom. This matches `hex_engine.py`. Moves are written as column letter +
-row number (`C4`).
+connects top–bottom. Cell `(row, col)` has the index `row * size + col`. Moves are written as
+column letter + row number (`C4`).
 
-### Using a trained agent with the original engine
+### Using a trained agent from your own code
 
 ```python
-from hex_engine import HexPosition
 from hexzero.agent import AlphaZeroAgent
+from hexzero.game import HexState
 
 agent = AlphaZeroAgent.from_checkpoint("runs/hex7/checkpoints/best.pt", simulations=400)
-HexPosition(7).human_vs_machine(human_player=1, machine=agent.as_engine_machine())
+state = HexState(7)
+info = agent.analyse(state)          # best move, expected result (-1..1), top moves, principal variation
+state.play(info.action)
+
+# for engines that pass a 2-D board (rows of 1 / -1 / 0) and the legal (row, col) moves:
+move_function = agent.as_engine_machine()
 ```
 
 ## Performance notes
@@ -466,7 +469,7 @@ it stops after the current iteration. Games saved from the GUI go to `saved_game
 | `configs/hex7.toml` not found | The folder is called `templates/` since version 0.3: use `--template hex7` (old `configs/...` paths are redirected automatically when the file exists in `templates/`). |
 | The time estimate is marked "rough" | No run of a similar size has been trained on this computer yet. After the first iterations of a run the estimates are based on measurements. |
 | `error: ... already contains a run` | The run name exists. Resume it (`--resume`) or choose another `run_name`. |
-| The window does not open, the browser opens instead | The message in the terminal names the reason. On Linux the window needs Qt WebEngine (`python -m pip install PySide6 QtPy`) and the usual desktop libraries; on Windows the Edge WebView2 runtime (included in Windows 11). The GUI works the same in the browser. |
+| The window does not open, the browser opens instead | The message in the terminal names the reason. On Linux the window needs an installed Chrome, Chromium, Edge or Brave (in a source install also WebKitGTK through the system's PyGObject); on Windows the Edge WebView2 runtime (preinstalled on current Windows 10 and 11), otherwise Edge in app mode is used. The GUI works the same in the browser. |
 | macOS says the app "cannot be opened" or "is damaged" | It is not signed with a paid certificate: right-click, **Open**, **Open**; or `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
 | The sidebar shows "Reconnecting..." | The GUI server was stopped or restarted. The page reconnects on its own and polls meanwhile. |
 | Training is slow or unstable on `mps` | Choose `cpu` in the GUI (**Switch device** for a running run) or add `--set device=cpu`. |
@@ -495,3 +498,24 @@ permitted.** For commercial licensing, contact the copyright holder.
 
 A noncommercial license is "source available" rather than "open source" in the OSI sense,
 since open-source licenses must also allow commercial use.
+
+### Third-party components
+
+HexAlphaZero only depends on, and the applications only contain, components under permissive
+licenses (MIT, BSD, Apache 2.0, PSF, ISC, Zlib), so they do not restrict how HexAlphaZero itself is
+licensed, including commercially. The main ones are PyTorch (BSD-3-Clause), NumPy (BSD-3-Clause),
+FastAPI and Starlette (MIT, BSD-3-Clause), uvicorn and websockets (BSD-3-Clause), pydantic (MIT),
+psutil (BSD-3-Clause), pywebview (BSD-3-Clause) and Python (PSF). The application window uses the
+web engine of the operating system (WebKit on macOS, Microsoft Edge WebView2 on Windows) or an
+installed Chromium-based browser; no web engine is shipped. PyInstaller, which builds the
+executables, is GPL-2.0 with an exception that explicitly allows any license for the programs it
+builds.
+
+Every application contains `THIRD-PARTY-NOTICES.txt` with the license texts of all bundled
+components. The release build refuses copyleft (GPL, LGPL, AGPL) and noncommercial licenses, and
+native libraries such as GNU readline or Qt: see [`packaging/licenses.py`](packaging/licenses.py).
+Optional tools that are not part of the applications (matplotlib, pytest, httpx2, tensorboard) are
+also permissively licensed.
+
+Contributions are accepted under the terms in [CONTRIBUTING.md](CONTRIBUTING.md), which keep commercial
+licensing possible.

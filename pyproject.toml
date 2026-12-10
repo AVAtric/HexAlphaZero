@@ -6,15 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "hexzero"
 version = "0.4.0"
 description = "HexAlphaZero: AlphaZero reinforcement learning for the board game Hex"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE.md"]
 dependencies = ["torch>=2.15", "numpy>=2.5"]
 
 [project.optional-dependencies]
-gui = ["fastapi>=0.166", "uvicorn[standard]>=0.56", "psutil>=7.2", "pywebview>=6.2",
-       "QtPy>=2.4; sys_platform == 'linux'", "PySide6>=6.12; sys_platform == 'linux'"]
+gui = ["fastapi>=0.166", "uvicorn[standard]>=0.56", "psutil>=7.2", "pywebview>=6.2"]
 plot = ["matplotlib>=3.11"]
 dev = ["pytest>=9.2", "httpx2>=2.18"]
 
@@ -24,9 +23,6 @@ hexzero = "hexzero.cli:main"
 
 [project.urls]
 Repository = "https://github.com/AVAtric/HexAlphaZero"
-
-[tool.setuptools]
-py-modules = ["hex_engine"]
 
 [tool.setuptools.packages.find]
 include = ["hexzero", "hexzero.*"]

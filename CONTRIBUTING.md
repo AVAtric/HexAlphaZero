@@ -1,0 +1,28 @@
+# Contributing
+
+Thank you for helping to improve HexAlphaZero.
+
+## License of contributions
+
+HexAlphaZero is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), and its
+copyright holder also offers commercial licenses. To keep that possible, every contribution has to be
+licensable on both terms. By submitting a contribution (a pull request, patch, issue attachment or
+any other material) you agree that:
+
+1. you wrote it yourself, or have the right to submit it under these terms;
+2. you grant the copyright holder of HexAlphaZero (AVAtric) a perpetual, worldwide, non-exclusive,
+   royalty-free, irrevocable license to use, modify, sublicense and distribute it as part of
+   HexAlphaZero under any license, including commercial licenses;
+3. it adds no dependency, code or asset under a copyleft (GPL, LGPL, AGPL and similar) or
+   noncommercial license. Permissive licenses such as MIT, BSD, Apache 2.0, PSF, ISC or Zlib are fine.
+
+## Development
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest
+python main.py                   # the GUI
+```
+
+The release executables are built with `python -m PyInstaller packaging/hexalphazero.spec` after
+`python packaging/licenses.py notices` (see [.github/workflows/release.yml](.github/workflows/release.yml)).

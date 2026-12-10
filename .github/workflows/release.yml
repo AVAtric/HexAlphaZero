@@ -46,8 +46,12 @@ jobs:
       - name: Check that the tag matches the version
         if: startsWith(github.ref, 'refs/tags/')
         run: test "${GITHUB_REF_NAME}" = "v${{ steps.version.outputs.version }}"
+      - name: License check and third-party notices
+        run: python packaging/licenses.py notices
       - name: Build the executable
         run: python -m PyInstaller packaging/hexalphazero.spec --noconfirm
+      - name: No copyleft libraries in the build
+        run: python packaging/licenses.py check-dist dist
       - name: Smoke test the executable
         run: |
           case "$RUNNER_OS" in
@@ -70,12 +74,13 @@ jobs:
         id: package
         run: |
           NAME="HexAlphaZero-${{ steps.version.outputs.version }}-${{ matrix.name }}"
-          cp LICENSE.md dist/
+          cp LICENSE.md build/THIRD-PARTY-NOTICES.txt dist/
           cd dist
           case "$RUNNER_OS" in
-            macOS)   ditto -c -k --keepParent HexAlphaZero.app "$NAME.zip" ;;
-            Windows) 7z a -tzip -mx=7 "$NAME.zip" HexAlphaZero LICENSE.md > /dev/null ;;
-            *)       tar -czf "$NAME.tar.gz" HexAlphaZero LICENSE.md ;;
+            macOS)   mkdir pkg && mv HexAlphaZero.app LICENSE.md THIRD-PARTY-NOTICES.txt pkg/
+                     ditto -c -k pkg "$NAME.zip" ;;
+            Windows) 7z a -tzip -mx=7 "$NAME.zip" HexAlphaZero LICENSE.md THIRD-PARTY-NOTICES.txt > /dev/null ;;
+            *)       tar -czf "$NAME.tar.gz" HexAlphaZero LICENSE.md THIRD-PARTY-NOTICES.txt ;;
           esac
           ls -la
           echo "file=dist/$(ls "$NAME".* | head -1)" >> "$GITHUB_OUTPUT"

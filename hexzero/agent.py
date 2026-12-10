@@ -1,4 +1,4 @@
-"""High-level playing agent and adapters for the reference ``hex_engine.HexPosition`` API."""
+"""High-level playing agent, and an adapter for engines that pass a 2-D board and a list of legal moves."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -58,8 +58,8 @@ class AlphaZeroAgent:
         return self.analyse(state).action
 
     def as_engine_machine(self):
-        """Return ``machine(board, action_set) -> (row, col)`` for ``hex_engine.HexPosition``
-        (``human_vs_machine`` / ``machine_vs_machine``)."""
+        """Return ``machine(board, action_set) -> (row, col)``: a move function for Hex engines that
+        pass the board as rows of 1 / -1 / 0 and the legal moves as (row, col) pairs."""
 
         def machine(board, action_set):
             state = HexState.from_board(board)

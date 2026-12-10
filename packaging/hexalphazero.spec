@@ -20,12 +20,18 @@ from hexzero import __version__  # noqa: E402
 
 ICONS = ROOT / "packaging" / "icons"
 datas = [(str(PKG / "gui" / "static"), "hexzero/gui/static"),
+         (str(ROOT / "build" / "THIRD-PARTY-NOTICES.txt"), "."),
          (str(PKG / "base_templates"), "hexzero/base_templates"),
          (str(PKG / "pretrained"), "hexzero/pretrained"),
          (str(ROOT / "LICENSE.md"), ".")]
 hidden = (collect_submodules("uvicorn") + collect_submodules("hexzero") + collect_submodules("websockets")
           + ["webview"])
-excludes = ["matplotlib", "tkinter", "pytest", "IPython", "jupyter", "torch.utils.tensorboard", "PyQt5", "PyQt6"]
+# Never bundled: unused heavy packages, and everything under a copyleft license (GNU readline from the
+# Python build, Qt bindings, GTK bindings). packaging/licenses.py checks the result.
+excludes = ["matplotlib", "tkinter", "_tkinter", "pytest", "IPython", "jupyter", "torch.utils.tensorboard",
+            "PIL", "readline", "_readline", "rlcompleter", "_gdbm", "dbm.gnu", "curses", "_curses",
+            "PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "gi", "webview.platforms.qt", "webview.platforms.gtk",
+            "webview.platforms.cef", "webview.platforms.android"]
 
 a = Analysis([str(ROOT / "packaging" / "launcher.py")], pathex=[str(ROOT)], datas=datas,
              hiddenimports=hidden, excludes=excludes, noarchive=False)

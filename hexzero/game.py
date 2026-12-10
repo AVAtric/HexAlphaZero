@@ -1,6 +1,6 @@
 """Fast Hex game engine used by search, self-play and training.
 
-Conventions (identical to the reference engine in ``hex_engine.py``):
+Conventions:
 
 * The board is ``size x size``; cell ``(row, col)`` has the flat index ``row * size + col``.
 * Player ``+1`` ("white") moves first and connects the *left* edge (column 0)
@@ -211,7 +211,7 @@ class HexState:
 
     @classmethod
     def from_board(cls, board, to_play: int | None = None) -> "HexState":
-        """Build a state from a 2-D board (e.g. ``HexPosition.board``)."""
+        """Build a state from a 2-D board (lists of rows with 1, -1 and 0)."""
         arr = np.asarray(board, dtype=np.int64)
         if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
             raise ValueError("board must be a square 2-D array")

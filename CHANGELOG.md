@@ -9,16 +9,21 @@ HexAlphaZero is now a desktop application: download it for your system, start it
 ### Highlights
 
 - **Desktop application for every system.** Executables for macOS (Apple Silicon), Windows (x64 and ARM64) and Linux (x64 and ARM64) are built and tested automatically by GitHub Actions for every release. No Python installation is needed. The pretrained 7x7 network and the base templates are included.
-- **Own application window.** The GUI opens in a native window that uses the system's own web engine (WebKit on macOS, Edge WebView2 on Windows, Qt WebEngine on Linux). `gui --browser` opens it in the web browser instead, `gui --no-browser` only starts the server, for example on a remote machine. Without a usable web engine the browser opens automatically.
+- **Own application window.** The GUI opens in a native window that uses the system's own web engine (WebKit on macOS, Edge WebView2 on Windows; on Linux an installed Chrome, Chromium, Edge or Brave in app mode). `gui --browser` opens it in the web browser instead, `gui --no-browser` only starts the server, for example on a remote machine. Without a usable web engine the browser opens automatically.
 - **The GUI is the default.** Starting the application without arguments, `python main.py` or `python -m hexzero` opens the GUI. Every command line command works as before: `hexalphazero train --template hex7`, `hexalphazero play ...` and so on.
 - **Live updates over a WebSocket.** The pages no longer poll the server every few seconds: the server watches runs, logs, jobs and templates and tells the open pages what changed, so training progress, logs and match results appear as they happen. If the connection drops, the pages fall back to polling and reconnect on their own. A foreign web page cannot connect to it.
+
+- **Licensing ready for commercial use.** Every dependency and every component in the executables is under a permissive license (MIT, BSD, Apache 2.0, PSF). No web engine is shipped; GNU readline (GPL) and Qt (LGPL) are excluded, and the release build fails if a copyleft or noncommercial component gets in (`packaging/licenses.py`). Each application contains `THIRD-PARTY-NOTICES.txt`. Contributions are accepted under terms that keep commercial licensing possible (`CONTRIBUTING.md`).
 
 ### Changed
 
 - Project folder: the current folder when it already is a project (as in a source checkout), else `~/HexAlphaZero`; `--root` or the environment variable `HEXALPHAZERO_HOME` choose another one. The pretrained network is copied into `pretrained/` of a new project folder.
 - The base templates now ship inside the package (`hexzero/base_templates/`) and are read-only; your own templates stay in `templates/` of the project. Old paths such as `--config templates/hex7.toml` or `configs/hex7.toml` keep working.
 - New command name `hexalphazero` (the old `hexzero` still works) and `--version`.
-- The training API takes a template name (`"template": "hex7"`) instead of a file path.
+- The training API takes a template name (`"template": "hex7"`) instead of a file path, and rejects unknown fields.
+- Python 3.12 or newer is required (NumPy 2.5 no longer supports 3.11).
+- `hex_engine.py` (the course reference engine, whose copyright is not ours) was removed; the tests check the game engine against an independent search instead, and `AlphaZeroAgent.as_engine_machine()` still serves engines with the same interface.
+- Unused images removed; the README shows the training loop as a diagram.
 
 ### Internal
 
@@ -35,7 +40,7 @@ From source: `git pull`, then `python -m pip install --upgrade -r requirements.t
 - PyTorch in the executables runs on the CPU, and on macOS also on the Apple GPU (MPS). For an NVIDIA GPU (CUDA), install from source with the CUDA build of PyTorch.
 - macOS on Intel is not available: PyTorch no longer publishes builds for it. Use an Apple Silicon Mac or install from source.
 - The executables are not signed with a paid certificate. macOS: right-click HexAlphaZero.app, choose Open, then Open again (or run `xattr -dr com.apple.quarantine HexAlphaZero.app`). Windows: in the SmartScreen dialog choose "More info", then "Run anyway".
-- Linux needs the usual desktop libraries for the window (present on Ubuntu 22.04 or newer and similar distributions); without them the GUI opens in the browser.
+- On Linux the window uses an installed Chrome, Chromium, Edge or Brave; without one the GUI opens in the default browser.
 
 ## 0.3.0
 
