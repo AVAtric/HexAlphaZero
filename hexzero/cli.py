@@ -277,7 +277,13 @@ def normalize_argv(argv: list[str]) -> list[str]:
     return argv
 
 
+MIN_PYTHON = (3, 14)
+
+
 def main(argv: list[str] | None = None) -> None:
+    if sys.version_info < MIN_PYTHON:  # e.g. started from an old environment in an IDE
+        sys.exit(f"error: HexAlphaZero needs Python {'.'.join(map(str, MIN_PYTHON))} or newer; this is "
+                 f"Python {sys.version.split()[0]} ({sys.executable}). See the README, Installation.")
     multiprocessing.freeze_support()  # executables: self-play worker processes re-enter here
     ensure_streams()
     args = build_parser().parse_args(normalize_argv(sys.argv[1:] if argv is None else list(argv)))

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "hexzero"
 dynamic = ["version"]
 description = "HexAlphaZero: AlphaZero reinforcement learning for the board game Hex"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "LICENSING.md"]

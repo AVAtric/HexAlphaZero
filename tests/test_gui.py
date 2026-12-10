@@ -286,7 +286,11 @@ def test_switch_device_of_a_running_run(tmp_path):
             break
         time.sleep(0.1)
     try:
-        assert st["state"] == "running" and st["device"].startswith(target), st
+        if not (st["state"] == "running" and st.get("device", "").startswith(target)):
+            launched = tm.procs.get("sw")
+            pytest.fail(f"the run did not restart on {target}: status {st}, pending {tm.pending_device}, "
+                        f"first process exit code {launched.process.poll() if launched else None}\n"
+                        + (run / "console.log").read_text(encoding="utf-8")[-4000:])
         assert json.loads((run / "config.json").read_text())["device"] == target
     finally:
         tm.stop("sw", force=True)

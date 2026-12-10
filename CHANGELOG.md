@@ -2,6 +2,17 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## 1.0.0-beta.2
+
+HexAlphaZero now targets Python 3.14 only.
+
+### Changed
+
+- Python 3.14 is required. The applications are built with Python 3.14, and the tests run on Python 3.14 on Linux, Windows and macOS. Started with an older Python, HexAlphaZero says which version it needs instead of failing later. Source installations need a new environment (see the README, Installation).
+- A failing device-switch test now reports the run's status and log, so problems on a CI runner can be diagnosed.
+
+The changes of 1.0.0-beta.1 are listed below; this release replaces it.
+
 ## 1.0.0-beta.1
 
 The first public beta. HexAlphaZero is easier to use without machine-learning knowledge and shows how its AI decides.
