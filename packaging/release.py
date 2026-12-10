@@ -1,18 +1,21 @@
 """Release helper of the CI workflow (.github/workflows/release.yml). Standard library only.
 
-A commit on main whose message contains ``#id<version>`` releases that version, e.g.
-``Better wizard texts #id1.1.3`` or ``#id1.2.0-beta.1`` (a suffix makes a pre-release). The workflow
-then sets the version everywhere (``bump``), commits that, tags ``v<version>``, builds the
-executables and publishes the release with notes from CHANGELOG.md (``notes``).
+A commit on main whose message contains one of these markers starts the matching action:
 
-    python packaging/release.py version                # 1.0.0-beta.1   (semantic version of the package)
-    python packaging/release.py tag                    # v1.0.0-beta.1
-    python packaging/release.py from-message "<text>"  # the version requested with #id..., or nothing
-    python packaging/release.py bump 1.1.3             # writes the version into the files below
-    python packaging/release.py notes 1.1.3            # release notes (CHANGELOG section + downloads)
+    #r1.2.0   release 1.2.0: sets the version, tags v1.2.0, builds, publishes the latest release
+    #b1.2.0   beta of 1.2.0: version 1.2.0b<n> (n counts up), tags v1.2.0-beta.<n>, builds and
+              publishes a pre-release named "beta1.2.0"
+    #v1.2.0   only sets the version 1.2.0 in the code and commits it: no tag, no build, no release
 
-The package version follows PEP 440 (1.0.0b1); tags, file names and CHANGELOG headings use semantic
-versioning (1.0.0-beta.1).
+    python packaging/release.py version                 # 1.2.0-beta.1 (semantic version of the package)
+    python packaging/release.py from-message "<text>"   # "release 1.2.0", "beta 1.2.0", "version 1.2.0" or nothing
+    python packaging/release.py next-beta 1.2.0 <tags>  # 1.2.0-beta.<n>: the first beta number not tagged yet
+    python packaging/release.py bump 1.2.0 [--code-only]
+    python packaging/release.py title 1.2.0-beta.1      # HexAlphaZero beta1.2.0
+    python packaging/release.py notes 1.2.0 "<commit message>"
+
+The package version follows PEP 440 (1.2.0b1); tags, file names and CHANGELOG headings use semantic
+versioning (1.2.0-beta.1).
 """
 from __future__ import annotations
 
@@ -27,8 +30,8 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 REPO = "https://github.com/AVAtric/HexAlphaZero"
 STAGES = {"a": "alpha", "b": "beta", "rc": "rc"}
 PEP440_STAGES = {v: k for k, v in STAGES.items()}
-SEMVER = r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?"
-TRIGGER = re.compile(r"#id(" + SEMVER + r")(?![\w.-])")
+MARKER = re.compile(r"(?<![\w#])#([rbv])(\d+\.\d+\.\d+)(?![\w.-])")
+KINDS = {"r": "release", "b": "beta", "v": "version"}
 ASSETS = [("win64", "Windows 10/11, x64"), ("OSXarm64", "macOS 14 or newer, Apple Silicon"),
           ("linux64", "Linux x64 (glibc 2.35 or newer, e.g. Ubuntu 22.04)")]
 
@@ -60,11 +63,29 @@ def current() -> str:
     return to_semver(m.group(1))
 
 
-def from_message(message: str) -> str | None:
-    found = TRIGGER.findall(message)
-    if len(set(found)) > 1:
-        raise ReleaseError(f"the commit message asks for several versions: {', '.join(sorted(set(found)))}")
-    return found[0] if found else None
+def from_message(message: str) -> tuple[str, str] | None:
+    """(kind, version) asked for by a commit message, or None."""
+    found = {(KINDS[k], v) for k, v in MARKER.findall(message)}
+    if len(found) > 1:
+        raise ReleaseError("the commit message has several release markers: "
+                           + ", ".join(f"{k} {v}" for k, v in sorted(found)))
+    return found.pop() if found else None
+
+
+def next_beta(base: str, tags: list[str]) -> str:
+    taken = {int(m.group(1)) for t in tags if (m := re.fullmatch(rf"v{re.escape(base)}-beta\.(\d+)", t.strip()))}
+    n = 1
+    while n in taken:
+        n += 1
+    return f"{base}-beta.{n}"
+
+
+def title(version: str) -> str:
+    """Release name: "HexAlphaZero 1.2.0", or "HexAlphaZero beta1.2.0" ("beta1.2.0.2" for the second)."""
+    m = re.fullmatch(r"(\d+\.\d+\.\d+)-beta\.(\d+)", version)
+    if m:
+        return f"HexAlphaZero beta{m.group(1)}" + (f".{m.group(2)}" if m.group(2) != "1" else "")
+    return f"HexAlphaZero {version}"
 
 
 def badge(version: str) -> str:
@@ -78,8 +99,10 @@ def _sub_once(pattern: str, repl: str, text: str, what: str) -> str:
     return new
 
 
-def bump(version: str) -> list[str]:
-    """Write ``version`` into the package, the README and the CHANGELOG; returns the changed files."""
+def bump(version: str, code_only: bool = False) -> list[str]:
+    """Write ``version`` into the package and, unless ``code_only``, into the README (download badge and
+    text; full releases only) and the CHANGELOG (``## Unreleased`` becomes ``## <version>``). Returns the
+    changed files."""
     pep = to_pep440(version)
     changed = []
     text = INIT.read_text(encoding="utf-8")
@@ -87,15 +110,18 @@ def bump(version: str) -> list[str]:
     if new != text:
         INIT.write_text(new, encoding="utf-8")
         changed.append(str(INIT.relative_to(ROOT)))
-    text = README.read_text(encoding="utf-8")
-    new = _sub_once(r"\[!\[Download [^\]]+\]\(https://img\.shields\.io/badge/download-.+?-brightgreen\)\]",
-                    f"[![Download {version}](https://img.shields.io/{badge(version)}brightgreen)]", text,
-                    "the download badge in README.md")
-    new = _sub_once(r"The current version is \*\*[^*]+\*\*", f"The current version is **{version}**", new,
-                    "'The current version is **...**' in README.md")
-    if new != text:
-        README.write_text(new, encoding="utf-8")
-        changed.append(str(README.relative_to(ROOT)))
+    if code_only:
+        return changed
+    if "-" not in version:  # the README advertises full releases only
+        text = README.read_text(encoding="utf-8")
+        new = _sub_once(r"\[!\[Download [^\]]+\]\(https://img\.shields\.io/badge/download-.+?-brightgreen\)\]",
+                        f"[![Download {version}](https://img.shields.io/{badge(version)}brightgreen)]", text,
+                        "the download badge in README.md")
+        new = _sub_once(r"The current version is \*\*[^*]+\*\*", f"The current version is **{version}**", new,
+                        "'The current version is **...**' in README.md")
+        if new != text:
+            README.write_text(new, encoding="utf-8")
+            changed.append(str(README.relative_to(ROOT)))
     text = CHANGELOG.read_text(encoding="utf-8")
     if not re.search(rf"^## {re.escape(version)}\s*$", text, re.M):
         if re.search(r"^## Unreleased\s*$", text, re.M):
@@ -121,9 +147,11 @@ def changelog_section(version: str) -> str:
 def notes(version: str, fallback: str = "") -> str:
     body = changelog_section(version)
     if not body or body == "See the commit history.":
-        body = TRIGGER.sub("", fallback).strip() or "See the commit history."
+        body = MARKER.sub("", fallback).strip() or "See the commit history."
     table = "\n".join(f"| `HexAlphaZero-{version}-{name}.zip` | {text} |" for name, text in ASSETS)
-    return (f"{body}\n\n### Downloads\n\n| File | For |\n|---|---|\n{table}\n\n"
+    beta = ("This is a **beta** for testing: please report problems as "
+            f"[GitHub issues]({REPO}/issues).\n\n" if "-beta." in version else "")
+    return (f"{beta}{body}\n\n### Downloads\n\n| File | For |\n|---|---|\n{table}\n\n"
             f"Unpack the file and start HexAlphaZero; no Python is needed. The source code is attached by "
             f"GitHub below. Installation and first steps: [README]({REPO}#readme).\n")
 
@@ -133,15 +161,17 @@ def main(argv: list[str]) -> int:
     try:
         if cmd == "version":
             print(current())
-        elif cmd == "tag":
-            print("v" + current())
         elif cmd == "from-message":
             found = from_message(" ".join(args) if args else sys.stdin.read())
             if found:
-                print(found)
-        elif cmd == "bump" and len(args) == 1:
-            for f in bump(args[0]):
+                print(*found)
+        elif cmd == "next-beta" and args:
+            print(next_beta(args[0], " ".join(args[1:]).split()))
+        elif cmd == "bump" and args:
+            for f in bump(args[0], code_only="--code-only" in args[1:]):
                 print(f"updated {f}")
+        elif cmd == "title" and len(args) == 1:
+            print(title(args[0]))
         elif cmd == "notes" and args:
             sys.stdout.write(notes(args[0], " ".join(args[1:])))
         else:

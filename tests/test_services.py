@@ -293,3 +293,29 @@ def test_switch_device_of_a_running_run(tmp_path):
     finally:
         tm.stop("sw", force=True)
     assert ws.run_status(run)["state"] == "stopped"
+
+
+def test_clean_and_delete_runs(tmp_path):
+    cfg = load_config(None, [f"runs_dir={(tmp_path / 'runs').as_posix()}", "run_name=c", "train.iterations=3",
+                             "train.checkpoint_milestone_every=2", *TINY])
+    AlphaZeroPipeline(cfg).run()
+    ws, run = Workspace(tmp_path), tmp_path / "runs" / "c"
+    usage = ws.disk_usage("c")
+    assert usage["total"] > 0 and 0 < usage["freeable"] < usage["total"]
+    assert set(usage["parts"]) == {"checkpoints", "replay buffer", "games", "other"}
+    freed = ws.clean_run("c")["freed"]
+    assert freed == usage["freeable"] and ws.disk_usage("c")["freeable"] == 0
+    names = sorted(p.name for p in (run / "checkpoints").glob("*.pt"))
+    assert names == ["best.pt", "iter_0001.pt", "latest.pt"]  # iteration 2 of 3 is a milestone
+    assert not (run / "replay_buffer.npz").exists() and (run / "metrics.jsonl").exists()
+    # resuming after a clean-up works: the buffer is refilled by new games
+    cfg = load_config(run / "config.json", ["train.iterations=4"])
+    AlphaZeroPipeline(cfg, resume=True).run()
+    assert json.loads((run / "status.json").read_text())["state"] == "finished"
+    _write_status(run, state="running", pid=__import__("os").getpid(), started=time.time() - 5)
+    with pytest.raises(ServiceError):  # never while it trains
+        ws.delete_run("c")
+    _write_status(run, state="finished")
+    assert ws.delete_run("c")["freed"] > 0 and not run.exists()
+    with pytest.raises(ServiceError):
+        ws.clean_run("c")

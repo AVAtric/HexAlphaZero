@@ -71,11 +71,11 @@ class PlayPage(Page):
         size.configure(command=self.new_game)
         size.bind("<Return>", lambda e: self.new_game())
         size.box.pack(side="left", padx=(0, px(10)))
-        self.sims_var = tk.StringVar(value="400")
+        self.sims_var = tk.StringVar(value=str(self.app.settings.get("play_sims", 400)))
         sims = labelled(row, "Simulations", lambda p: spin(p, self.sims_var, 0, 20000, 50, width=7),
                         "Search budget per move: more is stronger but slower. 0 = network only.")
         sims.box.pack(side="left")
-        self.heat = tk.BooleanVar(value=True)
+        self.heat = tk.BooleanVar(value=bool(self.app.settings.get("play_analysis", True)))
         ttk.Checkbutton(box, text="Show what the agent thinks", variable=self.heat, command=self._heat_changed).pack(anchor="w")
         self.coords = tk.BooleanVar(value=True)
         ttk.Checkbutton(box, text="Coordinates", variable=self.coords,

@@ -37,12 +37,6 @@ class NeuralEvaluator:
         self.positions = 0
         self.cache_hits = 0
 
-    def clear_cache(self) -> None:
-        self._cache.clear()
-
-    def reset_stats(self) -> None:
-        self.calls = self.positions = self.cache_hits = 0
-
     @torch.inference_mode()
     def evaluate(self, states: Sequence[HexState]) -> tuple[np.ndarray, np.ndarray]:
         num = len(states)

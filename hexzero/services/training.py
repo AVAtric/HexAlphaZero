@@ -72,7 +72,7 @@ class TrainingManager:
                 cfg = load_config(base, items)
             except Exception as exc:
                 raise ServiceError(f"invalid configuration: {exc}") from exc
-            cmd = [*cli_command(), "train"]
+            cmd = [*cli_command(), "train", "--root", str(self.ws.root)]
             if base is not None and resume:
                 cmd += ["--config", str(base)]
             elif base is not None:
@@ -232,14 +232,6 @@ class TrainingManager:
             status.update({"state": "stopped", "phase": "", "updated": time.time(), "killed": True})
             write_json_atomic(run / STATUS_FILE, status)
         return {"run": run_name, "killed": killed}
-
-    def processes(self) -> list[dict]:
-        out = []
-        for name, p in list(self.procs.items()):
-            code = p.process.poll()
-            out.append({"run": name, "pid": p.process.pid, "started": p.started,
-                        "running": code is None, "exit_code": code})
-        return out
 
 
 def kill_tree(proc) -> None:

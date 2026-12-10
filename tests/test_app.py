@@ -82,3 +82,26 @@ def test_license_policy():
     for path in ("x/libtorch_cpu.dylib", "x/_quartz.cpython-313-darwin.so", "x/libomp.dylib", "x/libgomp.so.1"):
         assert not licenses.REFUSED_NATIVE.search(path), path
     assert all(not licenses.REFUSED.search(licenses.license_of(d)) for d in licenses.bundled())
+
+
+def test_project_commands_share_the_project_folder(tmp_path, monkeypatch, capsys):
+    """runs / clean / delete / stop work on the folder the window uses (here: --root)."""
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "proj"
+    cli.main(["runs", "--root", str(root)])
+    assert "No training runs yet" in capsys.readouterr().out and (root / "pretrained").is_dir()
+    run = root / "runs" / "r"
+    (run / "games").mkdir(parents=True)
+    (run / "config.json").write_text('{"game": {"board_size": 5}, "train": {"iterations": 3}}')
+    (run / "status.json").write_text('{"state": "finished"}')
+    (run / "replay_buffer.npz").write_bytes(b"x" * 5000)
+    cli.main(["runs", "--root", str(root)])
+    assert "finished" in capsys.readouterr().out
+    cli.main(["clean", "r", "--root", str(root)])
+    assert "freed 5 KB" in capsys.readouterr().out and not (run / "replay_buffer.npz").exists()
+    with pytest.raises(SystemExit):  # stopping a run that is not running is an error
+        cli.main(["stop", "r", "--root", str(root)])
+    with pytest.raises(SystemExit):  # deleting needs --yes
+        cli.main(["delete", "r", "--root", str(root)])
+    cli.main(["delete", "r", "--yes", "--root", str(root)])
+    assert not run.exists()

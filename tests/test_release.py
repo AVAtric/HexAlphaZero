@@ -1,4 +1,4 @@
-"""The release helper behind the "#id<version>" commit trigger (packaging/release.py)."""
+"""The release helper behind the #r / #b / #v commit markers (packaging/release.py)."""
 import sys
 from pathlib import Path
 
@@ -17,14 +17,22 @@ def test_versions_convert_both_ways():
     assert release.badge("1.2.0-beta.1") == "badge/download-1.2.0--beta.1-"
 
 
-def test_commit_message_trigger():
-    assert release.from_message("Better texts #id1.1.3") == "1.1.3"
-    assert release.from_message("Fix\n\nDetails.\n\n#id1.2.0-beta.1") == "1.2.0-beta.1"
-    assert release.from_message("#id1.1.3 and again #id1.1.3") == "1.1.3"
-    for text in ("no release", "#id1.1", "#id1.1.3x", "#id1.1.3.4", "issue #12"):
+def test_commit_message_markers():
+    assert release.from_message("Better texts #r1.1.3") == ("release", "1.1.3")
+    assert release.from_message("Fix\n\nDetails.\n\n#b1.2.0") == ("beta", "1.2.0")
+    assert release.from_message("#v2.0.0 and again #v2.0.0") == ("version", "2.0.0")
+    for text in ("no release", "#r1.1", "#r1.1.3x", "#r1.1.3.4", "issue #12", "x#r1.0.0", "##r1.0.0", "#id1.0.0"):
         assert release.from_message(text) is None, text
     with pytest.raises(release.ReleaseError):
-        release.from_message("#id1.1.3 #id1.1.4")
+        release.from_message("#r1.1.3 #b1.1.3")
+
+
+def test_beta_numbers_and_titles():
+    assert release.next_beta("1.2.0", []) == "1.2.0-beta.1"
+    assert release.next_beta("1.2.0", ["v1.2.0-beta.1", "v1.2.0-beta.2", "v1.1.0-beta.3"]) == "1.2.0-beta.3"
+    assert release.title("1.2.0") == "HexAlphaZero 1.2.0"
+    assert release.title("1.2.0-beta.1") == "HexAlphaZero beta1.2.0"
+    assert release.title("1.2.0-beta.2") == "HexAlphaZero beta1.2.0.2"
 
 
 def test_bump_and_notes(tmp_path, monkeypatch):
@@ -37,12 +45,14 @@ def test_bump_and_notes(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "INIT", init)
     monkeypatch.setattr(release, "README", readme)
     monkeypatch.setattr(release, "CHANGELOG", log)
-    assert len(release.bump("1.1.0-beta.2")) == 3
+    assert len(release.bump("1.1.0-beta.2")) == 2
     assert '__version__ = "1.1.0b2"  # comment' in init.read_text() and release.current() == "1.1.0-beta.2"
-    assert "badge/download-1.1.0--beta.2-brightgreen" in readme.read_text()
-    assert "The current version is **1.1.0-beta.2**. More." in readme.read_text()
-    notes = release.notes("1.1.0-beta.2", "msg #id1.1.0-beta.2")
-    assert notes.startswith("- New window.") and "HexAlphaZero-1.1.0-beta.2-win64.zip" in notes
+    notes = release.notes("1.1.0-beta.2", "msg #b1.1.0")
+    assert "- New window." in notes and "HexAlphaZero-1.1.0-beta.2-win64.zip" in notes
     assert release.notes("1.0.0").startswith("- First.")
+    assert "beta" in release.notes("1.1.0-beta.2")
+    assert "badge/download-1.1.0--beta.2" not in readme.read_text()  # betas do not change the README
     release.bump("1.1.1")  # no Unreleased section: the commit message becomes the notes
-    assert release.notes("1.1.1", "Small fix #id1.1.1").startswith("Small fix")
+    assert release.notes("1.1.1", "Small fix #r1.1.1").startswith("Small fix")
+    assert "badge/download-1.1.1-brightgreen" in readme.read_text()
+    assert release.bump("1.2.0", code_only=True) == ["__init__.py"] and "## 1.2.0" not in log.read_text()

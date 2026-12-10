@@ -32,7 +32,15 @@ class ReviewPage(Page):
         self._build_lists()
         self._build_board()
         self._build_side()
-        self.bind_all("<KeyPress>", self._key, add="+")
+        # on the window, not bind_all: removed again in destroy(), so switching projects adds none
+        self._key_binding = self.winfo_toplevel().bind("<KeyPress>", self._key, add="+")
+
+    def destroy(self) -> None:
+        try:
+            self.winfo_toplevel().unbind("<KeyPress>", self._key_binding)
+        except tk.TclError:
+            pass
+        super().destroy()
 
     # ------------------------------------------------------------ layout
     def _build_lists(self) -> None:
@@ -276,13 +284,13 @@ class ReviewPage(Page):
 
     def _search(self, ply: int, sims: int, done, key: str | None = None) -> None:
         net, size, moves = self.net.get_spec(), self.data["board_size"], self.game["moves"][:ply]
-        key = f"{net}|{sims}|{ply}"
+        cache_key = f"{net}|{sims}|{ply}"
         game = self.game
 
         def finished(a):
             if game is not self.game:
                 return
-            self.cache[key] = a
+            self.cache[cache_key] = a
             if a.get("value") is not None:
                 self.values[ply] = a["value"] * a["to_play"]
             done(a)
@@ -291,6 +299,8 @@ class ReviewPage(Page):
             self.info.configure(text=str(exc), foreground=theme.BAD)
             self.full_button.configure(state="normal", text="Analyse whole game")
 
+        # ``key`` lets a newer request replace an older one (stepping through the game); the whole-game
+        # analysis passes none, so none of its steps can be dropped
         self.app.tasks.run(lambda: self.s.analyzer.analyse(net, size, moves, sims), finished, failed, key=key)
 
     def analyse_current(self) -> None:

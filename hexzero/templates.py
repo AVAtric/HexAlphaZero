@@ -7,7 +7,6 @@ edited and deleted. A template that a running training run was started from cann
 """
 from __future__ import annotations
 
-import dataclasses
 import json
 import math
 import os
@@ -407,6 +406,3 @@ class TemplateStore:
         flat.update(changes)
         return self.update(name, unflatten(flat))
 
-
-def defaults_flat() -> dict[str, Any]:
-    return flatten(dataclasses.asdict(Config()))

@@ -8,11 +8,18 @@ Examples::
     hexalphazero train --set run_name=hex7 --resume
     hexalphazero train --template smoke --set train.iterations=3
     hexalphazero train --config my_settings.toml
+    hexalphazero runs                              # training runs with state and size on disk
+    hexalphazero stop hex7                         # stop after the current iteration (--now: at once)
+    hexalphazero clean hex7                        # free disk space of a run (or --all)
+    hexalphazero delete hex7 --yes
     hexalphazero templates
     hexalphazero insights
     hexalphazero play  runs/hex7/checkpoints/best.pt --human first
     hexalphazero arena runs/hex7/checkpoints/best.pt rollout --games 40
     hexalphazero plot  runs/hex7
+
+Every project command works in the same project folder as the window: ``--root``, else
+$HEXALPHAZERO_HOME, else the current folder if it is a project, else ~/HexAlphaZero.
 
 From a source checkout, ``python -m hexzero <command>`` and ``python main.py <command>`` are the same.
 """
@@ -22,20 +29,26 @@ import argparse
 import importlib
 import json
 import multiprocessing
+import os
 import sys
 from pathlib import Path
 
 from . import __version__
-from .runtime import BUNDLED_PRETRAINED_DIR, ensure_streams
+from .runtime import BUNDLED_PRETRAINED_DIR, default_root, ensure_streams, prepare_root
 
-COMMANDS = ("gui", "train", "play", "arena", "templates", "insights", "plot")
 
+def _project(args: argparse.Namespace) -> Path:
+    """The project folder of a command (see the module docstring)."""
+    return prepare_root((args.root or default_root()).expanduser().resolve())
 
 def _cmd_train(args: argparse.Namespace) -> None:
     from .config import load_config
     from .pipeline import AlphaZeroPipeline
     from .templates import LEGACY_DIR, TEMPLATES_DIR, TemplateError, TemplateStore
 
+    if args.config is not None:  # relative to where the command was typed, before changing folder
+        args.config = args.config.expanduser().resolve()
+    os.chdir(_project(args))  # runs/, templates/ and learning/ are relative to the project folder
     config, template = args.config, None
     if args.template:
         if config is not None:
@@ -107,8 +120,9 @@ def _cmd_templates(args: argparse.Namespace) -> None:
     from .learning import LearningEngine
     from .templates import TemplateStore
 
-    knowledge = LearningEngine(args.root).knowledge()
-    for t in TemplateStore(args.root).list():
+    root = _project(args)
+    knowledge = LearningEngine(root).knowledge()
+    for t in TemplateStore(root).list():
         if "error" in t:
             print(f"{t['name']:<16} ERROR {t['error']}")
             continue
@@ -125,7 +139,7 @@ def _cmd_templates(args: argparse.Namespace) -> None:
 def _cmd_insights(args: argparse.Namespace) -> None:
     from .learning import LearningEngine
 
-    k = LearningEngine(args.root).knowledge()
+    k = LearningEngine(_project(args)).knowledge()
     print(f"Learned from {k['runs_analysed']} run(s), {k['iterations_analysed']} iterations.")
     for model, info in k["speed"].items():
         if "note" in info:
@@ -137,6 +151,76 @@ def _cmd_insights(args: argparse.Namespace) -> None:
         print(f"  {ins['detail']}")
         if ins.get("changes"):
             print("  recommended: " + ", ".join(f"{k}={v}" for k, v in ins["changes"].items()))
+
+
+def _services(args: argparse.Namespace):
+    from .services import Services
+    return Services(_project(args))
+
+
+def _fail(exc: Exception) -> None:
+    sys.exit(f"error: {exc}")
+
+
+def _cmd_runs(args: argparse.Namespace) -> None:
+    from .utils import size_text
+    s = _services(args)
+    runs = s.ws.runs()
+    print(f"Project folder: {s.root}")
+    if not runs:
+        print("No training runs yet. Start one with:  hexalphazero train --template hex7")
+        return
+    print(f"{'run':<24} {'state':<12} {'iterations':>11} {'board':>6} {'on disk':>10} {'freeable':>10}")
+    for r in runs:
+        u = s.ws.disk_usage(r["name"])
+        print(f"{r['name']:<24} {r['status'].get('state', '?'):<12} {r['completed']:>5} / {r['iterations'] or '?':<5}"
+              f"{r['board_size'] or '?':>4}x{r['board_size'] or '?':<2} {size_text(u['total']):>10} "
+              f"{size_text(u['freeable']):>10}")
+
+
+def _cmd_stop(args: argparse.Namespace) -> None:
+    from .services import ServiceError
+    try:
+        r = _services(args).training.stop(args.run, force=args.now)
+    except ServiceError as exc:
+        _fail(exc)
+    print(f"{args.run}: stopped" if args.now else f"{args.run}: stops after the current iteration")
+    if args.now and r.get("killed") is None:
+        print("(no running process was found)")
+
+
+def _cmd_clean(args: argparse.Namespace) -> None:
+    from .utils import size_text
+    from .services import ServiceError
+    s = _services(args)
+    names = [r["name"] for r in s.ws.runs() if r["status"].get("state") not in ("running", "active")] \
+        if args.all else args.runs
+    if not names:
+        _fail(ValueError("name one or more runs, or --all"))
+    total = 0
+    for name in names:
+        try:
+            r = s.ws.clean_run(name)
+        except ServiceError as exc:
+            print(f"{name}: {exc}", file=sys.stderr)
+            continue
+        total += r["freed"]
+        print(f"{name}: freed {size_text(r['freed'])}")
+    print(f"total freed: {size_text(total)}")
+
+
+def _cmd_delete(args: argparse.Namespace) -> None:
+    from .utils import size_text
+    from .services import ServiceError
+    if not args.yes:
+        _fail(ValueError(f"this deletes {', '.join(args.runs)} with all networks and games; add --yes to confirm"))
+    s = _services(args)
+    for name in args.runs:
+        try:
+            r = s.ws.delete_run(name)
+        except ServiceError as exc:
+            _fail(exc)
+        print(f"{name}: deleted ({size_text(r['freed'])})")
 
 
 def _make_player(spec: str, sims: int, device: str, name: str):
@@ -227,7 +311,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)  # CI: open every page, then exit
     p.set_defaults(func=_cmd_gui)
 
+    root_help = "project folder (default: $HEXALPHAZERO_HOME, else the current folder if it is a project, " \
+                "else ~/HexAlphaZero)"
     p = sub.add_parser("train", help="run the AlphaZero training loop")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
     p.add_argument("--template", default=None, help="name of a template (e.g. hex7; see the templates command)")
     p.add_argument("--config", type=Path, default=None, help="TOML config file (any path)")
     p.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
@@ -236,12 +323,34 @@ def build_parser() -> argparse.ArgumentParser:
                    help="continue the run in <runs_dir>/<run_name> (without --config: with its stored settings)")
     p.set_defaults(func=_cmd_train)
 
+    p = sub.add_parser("runs", help="list the training runs with their state and size on disk")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
+    p.set_defaults(func=_cmd_runs)
+
+    p = sub.add_parser("stop", help="stop a training run after its current iteration")
+    p.add_argument("run")
+    p.add_argument("--now", action="store_true", help="end it at once (resume continues from the last checkpoint)")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
+    p.set_defaults(func=_cmd_stop)
+
+    p = sub.add_parser("clean", help="free disk space of finished or stopped runs (keeps the networks)")
+    p.add_argument("runs", nargs="*")
+    p.add_argument("--all", action="store_true", help="every run that is not training")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
+    p.set_defaults(func=_cmd_clean)
+
+    p = sub.add_parser("delete", help="delete training runs with all their files")
+    p.add_argument("runs", nargs="+")
+    p.add_argument("--yes", action="store_true", help="confirm the deletion")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
+    p.set_defaults(func=_cmd_delete)
+
     p = sub.add_parser("templates", help="list the training templates with time estimates")
-    p.add_argument("--root", type=Path, default=Path("."), help="project directory")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
     p.set_defaults(func=_cmd_templates)
 
     p = sub.add_parser("insights", help="show what the software has learned from past training runs")
-    p.add_argument("--root", type=Path, default=Path("."), help="project directory")
+    p.add_argument("--root", type=Path, default=None, help=root_help)
     p.set_defaults(func=_cmd_insights)
 
     p = sub.add_parser("play", help="play against a trained network in the terminal")

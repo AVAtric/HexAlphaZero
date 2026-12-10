@@ -182,21 +182,34 @@ class ScrollFrame(ttk.Frame):
         self._win = self.canvas.create_window(0, 0, anchor="nw", window=self.body)
         self.canvas.configure(yscrollcommand=self.bar.set)
         self.canvas.pack(side="left", fill="both", expand=True)
+        self._width = 0
+        self._bar_shown = False
         self.body.bind("<Configure>", lambda e: self._update())
-        self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self._win, width=e.width), self._update()))
-
-    def _update(self) -> None:
-        """Scroll region follows the content; the scrollbar only shows when there is something to scroll."""
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-        needed = self.body.winfo_reqheight() > self.canvas.winfo_height() + 1
-        if needed and not self.bar.winfo_ismapped():
-            self.bar.pack(side="right", fill="y", before=self.canvas)
-        elif not needed and self.bar.winfo_ismapped():
-            self.bar.pack_forget()
-            self.canvas.yview_moveto(0)
+        self.canvas.bind("<Configure>", self._resized)
         for widget in (self.canvas, self.body):
             widget.bind("<Enter>", self._bind_wheel, add="+")
             widget.bind("<Leave>", self._unbind_wheel, add="+")
+
+    def _resized(self, event) -> None:
+        # The width of the scrollbar is always reserved (it floats in that margin when needed), so showing
+        # or hiding it never changes the layout of the content: no re-wrapping, no flicker.
+        width = max(1, event.width - self.bar.winfo_reqwidth())
+        if width != self._width:
+            self._width = width
+            self.canvas.itemconfigure(self._win, width=width)
+        self._update()
+
+    def _update(self) -> None:
+        """Scroll region follows the content; the scrollbar only shows when there is something to scroll."""
+        self.canvas.configure(scrollregion=(0, 0, self._width, self.body.winfo_reqheight()))
+        needed = self.body.winfo_reqheight() > self.canvas.winfo_height() + 1
+        if needed and not self._bar_shown:
+            self.bar.place(relx=1.0, rely=0, relheight=1.0, anchor="ne")
+            self._bar_shown = True
+        elif not needed and self._bar_shown:
+            self.bar.place_forget()
+            self._bar_shown = False
+            self.canvas.yview_moveto(0)
 
     def _bind_wheel(self, _e=None) -> None:
         if sys.platform.startswith("linux"):
@@ -250,7 +263,14 @@ class WrapLabel(ttk.Label):
 
     def __init__(self, parent: tk.Misc, **kw):
         super().__init__(parent, justify="left", **kw)
-        self.bind("<Configure>", lambda e: self.configure(wraplength=max(px(80), e.width - px(4))))
+        self._wrap = 0
+        self.bind("<Configure>", self._resized)
+
+    def _resized(self, event) -> None:
+        wrap = max(px(80), event.width - px(4))
+        if abs(wrap - self._wrap) > px(6):  # ignore jitter: re-wrapping changes the height, and so the layout
+            self._wrap = wrap
+            self.configure(wraplength=wrap)
 
 
 class Stats(ttk.Frame):
@@ -307,14 +327,23 @@ def make_tree(parent: tk.Misc, columns: Sequence[tuple], height: int = 8,
 
 
 def fill_tree(tree: ttk.Treeview, rows: Sequence[tuple[str, str, Sequence[Any], Sequence[str]]]) -> None:
-    """Replace the rows (iid, text, values, tags) and keep the selection where possible."""
-    selected = tree.selection()
-    tree.delete(*tree.get_children())
-    for iid, text, values, tags in rows:
-        tree.insert("", "end", iid=iid, text=text, values=list(values), tags=tuple(tags))
-    keep = [s for s in selected if tree.exists(s)]
-    if keep:
-        tree.selection_set(keep)
+    """Show exactly these rows (iid, text, values, tags) in this order. Rows are updated in place, so
+    refreshing every second neither flickers nor loses the selection or the scroll position."""
+    wanted = [r[0] for r in rows]
+    keep = set(wanted)
+    gone = [iid for iid in tree.get_children() if iid not in keep]
+    if gone:
+        tree.delete(*gone)
+    for pos, (iid, text, values, tags) in enumerate(rows):
+        values, tags = [str(v) for v in values], tuple(tags)
+        if tree.exists(iid):
+            item = tree.item(iid)
+            if item["text"] != text or [str(v) for v in item["values"]] != values or tuple(item["tags"] or ()) != tags:
+                tree.item(iid, text=text, values=values, tags=tags)
+            if tree.index(iid) != pos:
+                tree.move(iid, "", pos)
+        else:
+            tree.insert("", pos, iid=iid, text=text, values=values, tags=tags)
 
 
 class LogView(ttk.Frame):
@@ -327,8 +356,12 @@ class LogView(ttk.Frame):
         self.text.configure(yscrollcommand=bar.set, state="disabled")
         self.text.pack(side="left", fill="both", expand=True)
         bar.pack(side="right", fill="y")
+        self._content: str | None = None
 
     def set(self, text: str, follow: bool = True) -> None:
+        if text == self._content:
+            return  # unchanged: keep the view (and a selection the user is making) as it is
+        self._content = text
         pos = self.text.yview()
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
@@ -509,17 +542,14 @@ class HexBoard(tk.Canvas):
             if player:
                 base, light = ((theme.X_COLOUR, "#ff8a8e") if player == 1 else (theme.O_COLOUR, "#8dbcff"))
                 r = s * 0.66
-                if v:
-                    self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=base, outline=_mix((0, 0, 0), (40, 40, 40), 0))
-                    hr = r * 0.45
-                    self.create_oval(cx - r * 0.55 - hr / 2, cy - r * 0.6 - hr / 2, cx - r * 0.55 + hr,
-                                     cy - r * 0.6 + hr, fill=light, outline="")
+                if v:  # flat stone, no highlight
+                    self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=base, outline="")
                 else:  # expected continuation: hollow "ghost" stone with its order
                     self.create_oval(cx - r, cy - r, cx + r, cy + r, outline=base, width=max(2, round(s * 0.12)))
                     self.create_text(cx, cy, text=str(pv[idx] + 1), fill=light, font=small)
-            if v and idx == st.get("last"):
-                d = s * 0.18
-                self.create_oval(cx - d, cy - d, cx + d, cy + d, fill="#ffffff", outline="")
+            if v and idx == st.get("last"):  # last move: a thin ring inside the stone
+                d = s * 0.3
+                self.create_oval(cx - d, cy - d, cx + d, cy + d, outline=theme.BG, width=max(2, round(s * 0.08)))
             text = labels[idx] if labels and idx < len(labels) and labels[idx] and not (v == 0 and idx in pv) else ""
             if text and not (v and idx == st.get("last")):
                 self.create_text(cx, cy, text=text, fill="#ffffff" if v else theme.TEXT, font=small)

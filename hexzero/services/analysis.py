@@ -118,11 +118,6 @@ class Analyzer:
         self.models.set_device(check_device(device, allow_auto=False))
         return {"device": self.device}
 
-    def board_size_of(self, player: str) -> int | None:
-        if player in (RANDOM, ROLLOUT):
-            return None
-        return self.ws.checkpoint_info(self.ws.resolve(player)).get("board_size")
-
     def analyse(self, player: str, size: int, moves: list[int], simulations: int,
                 seed: int | None = None, board: list[int] | None = None, to_play: int | None = None,
                 detail: bool = False) -> dict:

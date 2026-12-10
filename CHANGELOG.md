@@ -2,6 +2,46 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+
+### For everyone
+
+- **No more blinking**: the Overview page and the tables no longer rebuild themselves every second
+  while a training run is active; rows are updated in place and texts only re-wrap when the width
+  really changes.
+- **Flat stones**: the red and blue stones have no light reflection and white dot any more; the last
+  move is marked with a thin ring.
+- **Settings** (**File > Settings...**, Ctrl+, or the button at the bottom of the sidebar): text size,
+  expert mode, the device, simulations and analysis of the Play page, what happens to running training
+  when the window is closed, automatic template improvement, and the disk space of the project.
+- **Disk space**: the Training page shows how much a run uses on disk. **Free space** removes what a
+  finished or stopped run no longer needs (replay buffer, old checkpoints except milestones, games
+  older than the last 10 iterations) and keeps the networks, metrics and settings, so the run can still
+  be played against and resumed. **Delete** removes a run. Both ask first and refuse while the run trains.
+- Game review: analysing a whole game no longer stalls when the current position is analysed at the
+  same time; keyboard control keeps working after switching project folders.
+- Switching the project folder ends the matches of the old project; closing the window always asks when
+  a device switch is still pending.
+- The README is shorter and aimed at getting started; the details moved to [docs/](docs/README.md)
+  (window, command line, templates and learning, installation from source, architecture).
+
+### Command line
+
+- New commands `runs` (state and size on disk), `stop RUN [--now]`, `clean RUN... | --all` and
+  `delete RUN... --yes`.
+- All project commands, `train` included, now use the same project folder as the window (`--root`,
+  `HEXALPHAZERO_HOME`, the current folder if it is a project, else `~/HexAlphaZero`).
+
+### For developers
+
+- Releases start from commit-message markers: `#r1.2.0` releases, `#b1.2.0` publishes the beta
+  `1.2.0-beta.<n>` as the pre-release "HexAlphaZero beta1.2.0", `#v1.2.0` only sets the version. `#id`
+  is no longer recognised. See CONTRIBUTING.md.
+- Unused functions were removed (`reward_for`, `from_canonical_action`, `clear_cache`, `reset_stats`,
+  `raw_policy_move`, `defaults_flat`, `board_size_of`, `TrainingManager.processes`) and unused styles.
+- New tests for disk clean-up, deleting runs, resuming after a clean-up, the new CLI commands and the
+  release markers.
+
 ## 1.1.0
 HexAlphaZero now has a native desktop window. No web browser, web engine or local web server is
 involved any more, on any system.

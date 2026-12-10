@@ -65,6 +65,7 @@ class OverviewPage(Page):
         ttk.Button(row, text="Play against the selected network", command=self._play).pack(side="left")
         ttk.Button(row, text="Analyse it", command=lambda: self._play("analysis")).pack(side="left", padx=px(6))
         self._data: dict = {}
+        self._guide_signature: tuple | None = None
         self._user_templates: list[dict] = []
 
     # ------------------------------------------------------------ data
@@ -160,6 +161,10 @@ class OverviewPage(Page):
              "Play", (lambda r=trained[0]["name"]: self.app.show("play", run=r)) if trained else (lambda: self.app.show("play"))),
         ]
         current = next((i for i, st in enumerate(steps) if not st[0]), 2)
+        signature = (current, *((done, title, text, button) for done, title, text, button, _ in steps))
+        if signature == self._guide_signature:
+            return  # unchanged: rebuilding it every refresh would make the page flicker
+        self._guide_signature = signature
         for child in self.steps.winfo_children():
             child.destroy()
         for i, (done, title, text, button, action) in enumerate(steps):

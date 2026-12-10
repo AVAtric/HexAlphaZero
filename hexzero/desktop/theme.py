@@ -44,11 +44,15 @@ def enable_high_dpi() -> None:
             pass
 
 
-def apply(root: tk.Tk) -> None:
+TEXT_SIZES = {"small": -1, "normal": 0, "large": 2, "larger": 4}
+
+
+def apply(root: tk.Tk, text_size: str = "normal") -> None:
     """Install fonts, the 'hexalphazero' ttk theme and colours of the classic Tk widgets."""
     global _scale
     _scale = 1.0 if sys.platform == "darwin" else max(1.0, root.winfo_fpixels("1i") / 96.0)
-    base = 13 if sys.platform == "darwin" else 10
+    base = (13 if sys.platform == "darwin" else 10) + TEXT_SIZES.get(text_size, 0)
+    _scale *= 1 + 0.08 * TEXT_SIZES.get(text_size, 0)  # spacing grows with the text
     default = tkfont.nametofont("TkDefaultFont")
     family = {"win32": "Segoe UI"}.get(sys.platform, default.actual("family"))
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
@@ -124,9 +128,6 @@ def apply(root: tk.Tk) -> None:
     style.configure("NavActive.TButton", background=PANEL_2, foreground=TEXT, bordercolor=PANEL_2,
                     lightcolor=PANEL_2, darkcolor=PANEL_2, anchor="w", padding=(px(14), px(8)), font="HexBold")
     style.map("NavActive.TButton", bordercolor=[("focus", PANEL_2)])
-    style.configure("Choice.TButton", anchor="w", padding=(px(12), px(10)), justify="left")
-    style.configure("ChoiceActive.TButton", anchor="w", padding=(px(12), px(10)), justify="left",
-                    bordercolor=ACCENT, background="#232a40", lightcolor="#232a40", darkcolor="#232a40")
     # check and radio buttons
     for widget in ("TCheckbutton", "TRadiobutton"):
         style.configure(widget, background=PANEL, foreground=TEXT, indicatorbackground=BG,

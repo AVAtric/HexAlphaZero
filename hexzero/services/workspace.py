@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -117,6 +118,87 @@ class Workspace:
             "checkpoints": [self.checkpoint_info(p) for p in sorted((run / "checkpoints").glob("*.pt"))],
             "games": self.game_files(run / "games"),
         })
+
+    # ---------------------------------------------------------------- disk space
+    def _require_stopped(self, run: Path, action: str) -> None:
+        if not (run / "config.json").exists():
+            raise ServiceError(f"run {run.name!r} not found", 404)
+        if self.run_status(run).get("state") in ("running", "active"):
+            raise ServiceError(f"{run.name!r} is training: stop it before you {action}", 409)
+
+    @staticmethod
+    def _size(path: Path) -> int:
+        if path.is_file():
+            return path.stat().st_size
+        return sum(p.stat().st_size for p in path.rglob("*") if p.is_file()) if path.is_dir() else 0
+
+    def disk_usage(self, name: str) -> dict:
+        """Bytes a run takes on disk, and how many of them ``clean_run`` would free."""
+        run = self.run_dir(name)
+        snapshots = self._removable_snapshots(run)
+        games = self._removable_games(run)
+        buffer = run / "replay_buffer.npz"
+        parts = {"checkpoints": self._size(run / "checkpoints"), "replay buffer": self._size(buffer),
+                 "games": self._size(run / "games")}
+        total = self._size(run)
+        parts["other"] = max(0, total - sum(parts.values()))
+        freeable = sum(p.stat().st_size for p in snapshots + games) + (buffer.stat().st_size if buffer.exists() else 0)
+        return {"total": total, "parts": parts, "freeable": freeable}
+
+    def _removable_snapshots(self, run: Path) -> list[Path]:
+        """iter_* checkpoints except the milestones (best.pt and latest.pt always stay)."""
+        cfg = read_json(run / "config.json", {}) or {}
+        every = (cfg.get("train") or {}).get("checkpoint_milestone_every", 10) or 0
+        out = []
+        for p in sorted((run / "checkpoints").glob("iter_*.pt")):
+            try:
+                it = int(p.stem.split("_")[1])
+            except (IndexError, ValueError):
+                continue
+            if not (every > 0 and (it + 1) % every == 0):
+                out.append(p)
+        return out
+
+    @staticmethod
+    def _removable_games(run: Path, keep: int = 10) -> list[Path]:
+        """Stored self-play and evaluation games except those of the last ``keep`` iterations."""
+        out = []
+        for prefix in ("selfplay_iter_", "eval_iter_"):
+            files = sorted((run / "games").glob(f"{prefix}*.json"))
+            out += files[:-keep] if len(files) > keep else []
+        return out
+
+    def clean_run(self, name: str) -> dict:
+        """Free disk space of a run that is not training: the replay buffer (a resumed run refills it
+        with new games), old iteration checkpoints except milestones, and stored games except those of
+        the last 10 iterations. best.pt, latest.pt, metrics and logs stay, so nothing is lost for
+        playing, analysing or resuming."""
+        run = self.run_dir(name)
+        self._require_stopped(run, "free its disk space")
+        freed, files = 0, self._removable_snapshots(run) + self._removable_games(run)
+        buffer = run / "replay_buffer.npz"
+        if buffer.exists():
+            files.append(buffer)
+        for p in files:
+            try:
+                size = p.stat().st_size
+                p.unlink()
+                freed += size
+            except OSError:
+                pass
+        return {"run": name, "freed": freed, "files": len(files)}
+
+    def delete_run(self, name: str) -> dict:
+        """Delete a run that is not training, with its networks, games and logs."""
+        run = self.run_dir(name)
+        self._require_stopped(run, "delete it")
+        size = self._size(run)
+        try:
+            shutil.rmtree(run)
+        except OSError as exc:  # e.g. Windows: a file is still open in another program
+            raise ServiceError(f"could not delete everything in {run}: {exc}", 500) from exc
+        self._ckpt_meta = {k: v for k, v in self._ckpt_meta.items() if not k.startswith(str(run))}
+        return {"run": name, "freed": size}
 
     def run_log(self, name: str, lines: int = 200) -> list[str]:
         run = self.run_dir(name)

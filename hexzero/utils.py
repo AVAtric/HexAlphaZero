@@ -105,3 +105,14 @@ def model_from_checkpoint(path: str | Path, device: torch.device | str = "cpu") 
     model.to(device).eval()
     cfg = config_from_dict(ckpt["config"])
     return model, cfg, ckpt
+
+
+def size_text(n: float | None) -> str:
+    """Bytes as text: 512 KB, 3.4 MB, 1.2 GB."""
+    if n is None:
+        return "-"
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit in ("bytes", "KB") else f"{n:.1f} {unit}"
+        n /= 1024
+    return "-"

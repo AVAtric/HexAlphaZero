@@ -161,10 +161,6 @@ class HexState:
                     stack.append(nb)
         return False
 
-    def reward_for(self, player: int) -> float:
-        """+1 if ``player`` won, -1 if lost, 0 if the game is still running."""
-        return float(self.winner * player)
-
     # ------------------------------------------------------ canonical encoding
     def canonical_board(self) -> np.ndarray:
         """``(size, size)`` int8 board seen by the player to move (+1 = own stones),
@@ -181,9 +177,6 @@ class HexState:
 
     def to_canonical_action(self, action: int) -> int:
         return action if self.to_play == PLAYER_ONE else int(self.geo.transpose_perm[action])
-
-    def from_canonical_action(self, action: int) -> int:
-        return self.to_canonical_action(action)  # the permutation is an involution
 
     def policy_from_canonical(self, policy: np.ndarray) -> np.ndarray:
         """Re-index a canonical policy vector into real board indices."""

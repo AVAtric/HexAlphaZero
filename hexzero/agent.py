@@ -5,7 +5,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from .config import MCTSConfig
 from .evaluator import Evaluator, NeuralEvaluator
@@ -71,9 +70,3 @@ class AlphaZeroAgent:
 
         return machine
 
-
-@torch.inference_mode()
-def raw_policy_move(evaluator: Evaluator, state: HexState) -> int:
-    """Greedy move from the network policy alone (no search)."""
-    priors, _ = evaluator.evaluate([state])
-    return int(np.argmax(priors[0]))

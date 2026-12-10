@@ -180,8 +180,9 @@ class TemplatesPage(Page):
             elif self.mode == "detail":
                 sig = repr(self.current())
                 if sig != self._signature:
+                    first = self._signature is None
                     self._signature = sig
-                    self._render_detail()
+                    self._render_detail(keep_scroll=not first)
 
         self.app.tasks.run(load, done, key="templates")
 
@@ -221,12 +222,18 @@ class TemplatesPage(Page):
             return
         self.selected, self.mode, self.editor, self.wiz = sel[0], "detail", None, None
         self.tabs.select(0)
+        self._signature = repr(self.current())
         self._render_detail()
 
     # ------------------------------------------------------------ detail
-    def _render_detail(self) -> None:
-        self.main_scroll.to_top()
+    def _render_detail(self, keep_scroll: bool = False) -> None:
+        """Show the selected template; a refresh (new estimate while training runs) keeps the scroll position."""
+        pos = self.main_scroll.canvas.yview()[0]
         clear(self.main)
+        if keep_scroll:
+            self.after_idle(lambda: self.main_scroll.canvas.yview_moveto(pos))
+        else:
+            self.main_scroll.to_top()
         t = self.current()
         if not t:
             ttk.Label(self.main, text="Select a template or create a new one.", style="Page.Muted.TLabel").pack(padx=px(12), pady=px(12))
@@ -809,7 +816,7 @@ class TemplatesPage(Page):
             for child in frame.winfo_children():
                 if child is not getattr(frame, "head", None):
                     child.destroy()
-        colours = {"certain": theme.GOOD, "likely": theme.ACCENT, "possible": theme.WARN}
+        colours = {"certain": theme.GOOD, "likely": theme.ACCENT, "observation": theme.MUTED}
         for i in ls.get("insights") or []:
             box = ttk.Frame(self.insights, style="Inset.TFrame", padding=(px(10), px(6)))
             box.pack(fill="x", pady=px(2))

@@ -11,6 +11,7 @@ from ..widgets import (LineChart, LogView, ScrollFrame, Stats, Tooltip, WrapLabe
                        hours, labelled, make_tree, page_header, pct, spin)
 from ..app import Page
 from ...services import available_devices
+from ...utils import size_text
 
 # (key, label, section, setting, expert only, architecture: fixed once a run exists, tooltip)
 FIELDS = [
@@ -46,6 +47,9 @@ class TrainingPage(Page):
         self.detail: dict | None = None
         self._metrics_len = -1
         self._device_run = None
+        self._runs: list[dict] = []
+        self._disk: dict[str, dict] = {}
+        self._ticks = 0
         self.columnconfigure(1, weight=1)
         self.rowconfigure(1, weight=1)
         page_header(self, "Training", "Start, resume and monitor AlphaZero runs. Runs keep going while the window is closed "
@@ -124,6 +128,13 @@ class TrainingPage(Page):
         self.resume_button = ttk.Button(row, text="Resume selected", command=self._resume_selected)
         self.resume_button.pack(side="left")
         Tooltip(self.resume_button, "Fills the form to continue the selected run with more iterations.")
+        clean = ttk.Button(row, text="Free space", command=self._clean)
+        clean.pack(side="left", padx=(px(6), 0))
+        Tooltip(clean, "Deletes what is only needed while training (replay buffer, old iteration checkpoints, "
+                       "old stored games). The networks for playing, the charts and resuming keep working.")
+        delete = ttk.Button(row, text="Delete", style="Danger.TButton", command=self._delete)
+        delete.pack(side="left", padx=(px(6), 0))
+        Tooltip(delete, "Deletes the run with its networks, games and logs.")
 
     def on_expert(self, expert: bool) -> None:
         for box in self.expert_boxes:
@@ -197,12 +208,17 @@ class TrainingPage(Page):
     def tick(self):
         s, name = self.s, self.selected
 
+        self._ticks += 1
+        disk_due = self._ticks % 8 == 1  # sizes change slowly: every ~12 s
+
         def load():
             out = {"runs": s.ws.runs()}
             if name:
                 try:
                     out["detail"] = s.run_detail(name)
                     out["log"] = s.ws.run_log(name, 300)
+                    if disk_due or name not in self._disk:
+                        out["disk"] = s.ws.disk_usage(name)
                 except Exception as exc:  # noqa: BLE001 - the run may have been deleted
                     out["detail_error"] = str(exc)
             return out
@@ -323,8 +339,6 @@ class TrainingPage(Page):
         self.app.notify(f'Resume "{sel[0]}": set the total number of iterations and press Start training.')
 
     # ------------------------------------------------------------ rendering
-    _runs: list[dict] = []
-
     def _render(self, data: dict, name: str | None) -> None:
         self._runs = data["runs"]
         fill_tree(self.runs, [(r["name"], r["name"], [r["status"].get("state", "?"), f"{r['completed']} / {r['iterations']}"],
@@ -335,6 +349,9 @@ class TrainingPage(Page):
             self.status.configure(text=data["detail_error"])
             return
         d = self.detail = data["detail"]
+        if "disk" in data:
+            self._disk[name] = data["disk"]
+        disk = self._disk.get(name) or {}
         self.log.set("\n".join(data["log"]), follow=self.follow.get())
         st, metrics = d["status"] or {}, d["metrics"]
         last = metrics[-1] if metrics else {}
@@ -378,6 +395,7 @@ class TrainingPage(Page):
             ("vs previous best", pct(ev.get("eval/vs_best_score"))), ("vs test opponent", pct(ev.get("eval/vs_rollout_score"))),
             ("Buffer", fmt(last.get("buffer/size"))), ("Moves / s", fmt(last.get("selfplay/moves_per_sec"))),
             ("Checkpoints", str(len(d["checkpoints"]))),
+            ("On disk", size_text(disk.get("total"))),
         ])
         self.summary.configure(text=self._plain_summary(state, done, total, evals))
         can_switch = running and st.get("phase") != "launching" and not d.get("pending_device")
@@ -423,6 +441,60 @@ class TrainingPage(Page):
         self.switch_button.configure(state="normal" if can_switch else "disabled")
 
     # ------------------------------------------------------------ actions
+    def _selected_run(self) -> str | None:
+        sel = self.runs.selection()
+        if not sel:
+            self.app.notify("Select a run in the list first.", "warn")
+        return sel[0] if sel else None
+
+    def _clean(self) -> None:
+        name = self._selected_run()
+        if not name:
+            return
+
+        def ask(usage):
+            if not usage["freeable"]:
+                self.app.notify(f'"{name}" has nothing to clean up ({size_text(usage["total"])} on disk).')
+                return
+            if messagebox.askyesno("Free disk space", f'Free {size_text(usage["freeable"])} of "{name}"?\n\n'
+                                   "Deleted: the replay buffer, iteration checkpoints except every milestone, and "
+                                   "stored games except those of the last 10 iterations. Kept: the best and latest "
+                                   "network, charts, logs. Resuming works; it refills the buffer with new games first.",
+                                   parent=self):
+                self.app.tasks.run(lambda: self.s.ws.clean_run(name), cleaned)
+
+        def cleaned(r):
+            self._disk.pop(name, None)
+            self.app.notify(f'Freed {size_text(r["freed"])} of "{name}".', "ok")
+            self.tick()
+
+        self.app.tasks.run(lambda: self.s.ws.disk_usage(name), ask)
+
+    def _delete(self) -> None:
+        name = self._selected_run()
+        if not name or not messagebox.askyesno(
+                "Delete run", f'Delete the run "{name}" with its networks, stored games and logs?\n\n'
+                "This cannot be undone.", icon="warning", parent=self):
+            return
+
+        def deleted(r):
+            self._disk.pop(name, None)
+            if self.selected == name:
+                self.selected = None
+                self.title.configure(text="Select a run")
+                self.status.configure(text="")
+                self.summary.configure(text="")
+                self.progress.configure(value=0)
+                self.stats.set([])
+                self.log.set("")
+                for chart in self.charts:
+                    chart.set([])
+                self._set_buttons(running=False, done=0, can_switch=False)
+            self.app.notify(f'Deleted "{name}" ({size_text(r["freed"])}).', "ok")
+            self.tick()
+
+        self.app.tasks.run(lambda: self.s.ws.delete_run(name), deleted)
+
     def _play(self) -> None:
         if self.selected:
             self.app.show("play", run=self.selected)

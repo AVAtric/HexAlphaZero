@@ -114,14 +114,18 @@ class App:
         self.tk = tk.Tk(className="HexAlphaZero")
         self.tk.withdraw()
         self.tk.title("HexAlphaZero")
-        theme.apply(self.tk)
+        theme.apply(self.tk, self.settings.get("text_size", "normal"))
         self._set_icon()
         self.tk.report_callback_exception = self._callback_error
         threading.excepthook = self._thread_error
         self.tasks = Tasks(self.tk, self.error)
         self.expert = tk.BooleanVar(value=bool(self.settings.get("expert", False)))
-        self.device = tk.StringVar(value="cpu")
+        devices = available_devices()
+        self.device = tk.StringVar(value=self.settings.get("play_device") if self.settings.get("play_device") in devices
+                                   else "cpu")
         self.services = Services(prepare_root(root_dir))
+        if self.device.get() != "cpu":
+            self.services.analyzer.set_device(self.device.get())
         self.pages: dict[str, Page] = {}
         self.current: str | None = None
         self._notify_job = None
@@ -173,6 +177,8 @@ class App:
         self.project_label.pack(anchor="w", padx=px(6))
         Tooltip(self.project_label, lambda: f"Project folder: {self.services.root}\nFile > Open project folder... changes it.")
         ttk.Label(side, text=f"Version {__version__}", style="Small.TLabel").pack(anchor="w", padx=px(6), pady=(px(4), 0))
+        ttk.Button(side, text="Settings", style="Small.TButton", command=self.preferences,
+                   takefocus=False).pack(anchor="w", padx=px(6), pady=(px(8), 0))
         self.content = ttk.Frame(self.tk, style="Page.TFrame")
         self.content.grid(row=0, column=1, sticky="nsew")
         self.content.rowconfigure(0, weight=1)
@@ -191,6 +197,8 @@ class App:
         file.add_command(label="Show project folder", command=lambda: open_folder(self.services.root))
         file.add_command(label="Show log files", command=lambda: open_folder(self.log_path.parent))
         file.add_separator()
+        file.add_command(label="Settings...", command=self.preferences, accelerator="Ctrl+,")
+        file.add_separator()
         file.add_command(label="Quit", command=self.close, accelerator="Ctrl+Q")
         menu.add_cascade(label="File", menu=file)
         view = tk.Menu(menu, tearoff=False)
@@ -208,6 +216,7 @@ class App:
         menu.add_cascade(label="Help", menu=helpm)
         self.tk.configure(menu=menu)
         self.tk.bind_all("<Control-q>", lambda e: self.close())
+        self.tk.bind_all("<Control-comma>", lambda e: self.preferences())
 
     def _update_project_label(self) -> None:
         root = self.services.root
@@ -253,6 +262,7 @@ class App:
 
     def _device_changed(self) -> None:
         device = self.device.get()
+        self.settings.set("play_device", device)
         self.tasks.run(lambda: self.services.analyzer.set_device(device),
                        lambda r: self.notify(f"Play and analysis now run on {r['device']}."))
 
@@ -263,6 +273,9 @@ class App:
             self.switch_root(Path(folder))
 
     def switch_root(self, folder: Path) -> None:
+        for job in self.services.jobs.list():  # matches of the old project end; training runs go on
+            if job["state"] == "running":
+                self.services.jobs.stop(job["id"])
         for page in self.pages.values():
             page.destroy()
         self.pages.clear()
@@ -310,6 +323,10 @@ class App:
         log.error("error in thread %s", args.thread.name if args.thread else "?",
                   exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
 
+    def preferences(self) -> None:
+        from .preferences import PreferencesDialog
+        PreferencesDialog(self)
+
     def about(self) -> None:
         import torch
         messagebox.showinfo(
@@ -328,7 +345,10 @@ class App:
             running = [r["name"] for r in self.services.ws.runs() if r["status"].get("state") == "running"]
             jobs = [j for j in self.services.jobs.list() if j["state"] == "running"]
             if running or jobs:
-                choice = CloseDialog(self.tk, running, len(jobs), dict(self.services.training.pending_device)).result
+                choice = self.settings.get("on_close", "ask") if running else "keep"
+                pending = dict(self.services.training.pending_device)  # a device switch needs the window
+                if choice not in ("keep", "stop", "kill") or (jobs and not running) or pending:
+                    choice = CloseDialog(self.tk, running, len(jobs), pending).result
                 if choice is None:
                     return
                 for j in jobs:
