@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
+## 1.3.2
 - A run that was stopped, or moved to another device, before its first iteration finished can be
   resumed again: it starts anew with its own settings instead of reporting "no checkpoint to resume
   from" (a device switch right after the start left the run stopped).
