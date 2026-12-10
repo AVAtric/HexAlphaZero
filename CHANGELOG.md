@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
+## 1.3.1
 - **Faster page switching**: every page is prepared in the background shortly after the start, so the
   first visit no longer waits for it to be built. Network searches run in their own lane and can no
   longer hold up the lists and charts of the page you switch to; results reach the window faster.
