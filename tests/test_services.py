@@ -195,6 +195,25 @@ def test_start_validates_and_resume_uses_the_runs_own_config(tmp_path):
     assert not (tmp_path / "runs" / "x" / "status.json").exists()
 
 
+def test_resume_of_a_run_stopped_before_its_first_checkpoint(tmp_path):
+    """A stop (or device switch) during the first iteration leaves settings but no checkpoint."""
+    from hexzero.services.training import TrainingManager
+    ws = Workspace(tmp_path)
+    run = tmp_path / "runs" / "early"
+    run.mkdir(parents=True)
+    cfg = load_config(None, [f"runs_dir={(tmp_path / 'runs').as_posix()}", "run_name=early", *TINY,
+                             "train.iterations=1", "eval.every=0", "model.channels=12"])
+    (run / "config.json").write_text(json.dumps(cfg.to_dict()))
+    tm = TrainingManager(ws)
+    tm.start(None, "early", True, [])
+    for _ in range(1200):
+        if ws.run_status(run)["state"] not in ("running", "unknown"):
+            break
+        time.sleep(0.1)
+    assert ws.run_status(run)["state"] == "finished", (run / "console.log").read_text(encoding="utf-8")[-3000:]
+    assert json.loads((run / "config.json").read_text())["model"]["channels"] == 12  # its own settings
+
+
 def test_pipeline_refuses_resume_with_a_different_network(tmp_path):
     base = [f"runs_dir={tmp_path.as_posix()}", "run_name=r", "train.iterations=1", *TINY, "eval.every=0"]
     AlphaZeroPipeline(load_config(None, base)).run()

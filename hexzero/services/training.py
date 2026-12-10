@@ -64,7 +64,9 @@ class TrainingManager:
                 raise ServiceError(f"run {run_name!r} is already running", 409)
             if (run / "checkpoints" / "latest.pt").exists() and not resume:
                 raise ServiceError(f"run {run_name!r} already exists: enable 'resume' or choose another name", 409)
-            if resume and not (run / "checkpoints" / "latest.pt").exists():
+            # A run stopped before its first iteration ended (e.g. a device switch right after the start)
+            # has its settings but no checkpoint yet: "resume" starts it again from those settings.
+            if resume and not (run / "checkpoints" / "latest.pt").exists() and not (run / "config.json").exists():
                 raise ServiceError(f"run {run_name!r} has no checkpoint to resume from", 409)
             items = [s.strip() for s in [f"run_name={run_name}", f"runs_dir={self.ws.runs_dir.as_posix()}",
                                          *overrides] if s.strip()]
