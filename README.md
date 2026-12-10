@@ -14,7 +14,7 @@ you train, watch, play against and analyse the agent; every feature is also avai
 [![License: AGPL-3.0 or commercial](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20commercial-blue)](LICENSING.md)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#download)
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
-[![Download 1.0.0](https://img.shields.io/badge/download-1.0.0-brightgreen)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
+[![Download 1.1.0](https://img.shields.io/badge/download-1.1.0-brightgreen)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
 
 - **Contents**: [Features](#features) - [Download](#download) - [Your first agent](#your-first-agent) -
   [Installation from source](#installation-from-source) - [Quick start](#quick-start) - [GUI](#the-gui) -
@@ -54,7 +54,7 @@ you train, watch, play against and analyse the agent; every feature is also avai
 
 ## Download
 
-The current version is **1.0.0**. Download the file for your system from the **[latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest)**
+The current version is **1.1.0**. Download the file for your system from the **[latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest)**
 (on the repository page also under **Releases** on the right).
 The applications need no Python installation; the pretrained 7x7 network and the base templates are included.
 

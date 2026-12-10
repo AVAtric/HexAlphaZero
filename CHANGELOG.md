@@ -2,8 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
-
+## 1.1.0
 HexAlphaZero now has a native desktop window. No web browser, web engine or local web server is
 involved any more, on any system.
 
