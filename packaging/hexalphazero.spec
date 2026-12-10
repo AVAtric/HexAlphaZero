@@ -24,6 +24,7 @@ BUNDLE_VERSION = re.match(r"\d+\.\d+\.\d+", __version__).group(0)  # macOS wants
 
 ICONS = ROOT / "packaging" / "icons"
 datas = [(str(PKG / "desktop" / "icon.png"), "hexzero/desktop"),
+         (str(PKG / "desktop" / "stones"), "hexzero/desktop/stones"),
          (str(ROOT / "build" / "THIRD-PARTY-NOTICES.txt"), "."),
          (str(PKG / "base_templates"), "hexzero/base_templates"),
          (str(PKG / "pretrained"), "hexzero/pretrained"),

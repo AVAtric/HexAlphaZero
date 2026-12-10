@@ -108,7 +108,7 @@ class TrainingPage(Page):
             box.grid(row=1 + i // 2, column=i % 2)
         self.simple_note = WrapLabel(form, style="Small.TLabel",
                                      text="All other settings come from the template. Change them on the Templates page, "
-                                          "or turn on Expert mode to adjust them here.")
+                                          "or turn on Expert mode (File > Settings) to adjust them here.")
         self.simple_note.pack(fill="x", pady=(px(8), 0))
         self.overrides_box = ttk.Frame(form)
         ttk.Label(self.overrides_box, text="Extra overrides (one section.key=value per line)", style="Small.TLabel").pack(anchor="w")

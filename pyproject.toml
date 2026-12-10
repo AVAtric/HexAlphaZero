@@ -32,7 +32,7 @@ include = ["hexzero", "hexzero.*"]
 
 [tool.setuptools.package-data]
 "hexzero" = ["base_templates/*.toml", "pretrained/*.pt"]
-"hexzero.desktop" = ["icon.png"]
+"hexzero.desktop" = ["icon.png", "stones/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..services import available_devices
+from ..services import ServiceError, available_devices
 from ..utils import size_text
 from . import theme
 from .theme import px
@@ -41,22 +41,24 @@ class PreferencesDialog(tk.Toplevel):
                 Tooltip(lab, tip)
                 Tooltip(widget, tip)
 
-        look = section("Appearance")
+        look = section("General")
         self.text_size = tk.StringVar(value=dict(TEXT_SIZES).get(st.get("text_size", "normal"), "Normal"))
         row(look, 0, "Text size", ttk.Combobox(look, textvariable=self.text_size, values=[t for _, t in TEXT_SIZES],
                                                state="readonly", width=12), "Takes effect when HexAlphaZero starts again.")
         self.expert = tk.BooleanVar(value=bool(app.expert.get()))
         row(look, 1, "Expert mode", ttk.Checkbutton(look, text="every training setting and the control room",
-                                                    variable=self.expert))
+                                                    variable=self.expert),
+            "Shows every training setting and, on the Play page, the control room: how the AI decides.")
 
         play = section("Play and analysis")
         self.device = tk.StringVar(value=app.device.get())
         row(play, 0, "Device", ttk.Combobox(play, textvariable=self.device, values=available_devices(), state="readonly",
-                                            width=12), "Where Play, Game review, Analysis and Arena run their networks.")
+                                            width=12), "Where Play, Game review, Analysis and Arena run their networks. cpu has the lowest "
+                                            "latency for small networks.")
         self.sims = tk.StringVar(value=str(st.get("play_sims", 400)))
         row(play, 1, "Simulations", ttk.Spinbox(play, textvariable=self.sims, from_=0, to=20000, increment=50, width=8),
             "Search budget per move of the agent on the Play page: more is stronger but slower.")
-        self.analysis = tk.BooleanVar(value=bool(st.get("play_analysis", True)))
+        self.analysis = tk.BooleanVar(value=bool(st.get("show_analysis", False)))
         row(play, 2, "Analysis", ttk.Checkbutton(play, text="show what the agent thinks on the board",
                                                  variable=self.analysis))
 
@@ -128,7 +130,10 @@ class PreferencesDialog(tk.Toplevel):
             freed = 0
             for r in ws.runs():
                 if r["status"].get("state") not in ("running", "active"):
-                    freed += ws.clean_run(r["name"])["freed"]
+                    try:
+                        freed += ws.clean_run(r["name"])["freed"]
+                    except ServiceError:  # started training in the meantime
+                        pass
             return freed
 
         def done(freed):
@@ -146,7 +151,13 @@ class PreferencesDialog(tk.Toplevel):
         st.set("text_size", size)
         st.set("on_close", next(k for k, t in ON_CLOSE if t == self.on_close.get()))
         st.set("play_sims", int_of(self.sims, 400, 0, 100000))
-        st.set("play_analysis", bool(self.analysis.get()))
+        st.set("show_analysis", bool(self.analysis.get()))
+        play = app.pages.get("play")
+        if play is not None:  # the open Play page follows at once
+            play.sims_var.set(str(st.get("play_sims")))
+            if bool(play.heat.get()) != bool(self.analysis.get()):
+                play.heat.set(bool(self.analysis.get()))
+                play._heat_changed()
         if bool(self.expert.get()) != bool(app.expert.get()):
             app.expert.set(bool(self.expert.get()))
             app._expert_changed()

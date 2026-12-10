@@ -75,7 +75,7 @@ class PlayPage(Page):
         sims = labelled(row, "Simulations", lambda p: spin(p, self.sims_var, 0, 20000, 50, width=7),
                         "Search budget per move: more is stronger but slower. 0 = network only.")
         sims.box.pack(side="left")
-        self.heat = tk.BooleanVar(value=bool(self.app.settings.get("play_analysis", True)))
+        self.heat = tk.BooleanVar(value=bool(self.app.settings.get("show_analysis", False)))
         ttk.Checkbutton(box, text="Show what the agent thinks", variable=self.heat, command=self._heat_changed).pack(anchor="w")
         self.coords = tk.BooleanVar(value=True)
         ttk.Checkbutton(box, text="Coordinates", variable=self.coords,
@@ -395,7 +395,7 @@ class PlayPage(Page):
                           heat=normalise(current["visits"]) if heat else None,
                           labels=[f"{round(100 * v)}" if v >= 0.03 else "" for v in current["visits"]] if heat else None,
                           pv=(current.get("pv") or [])[:6] if heat else [],
-                          tooltips=self._tooltips(current) if current and current.get("visits") else None)
+                          tooltips=self._tooltips(current) if heat else None)
         if w:
             self.turn.configure(text=f"{'X' if w == 1 else 'O'} wins after {len(self.moves)} moves",
                                 foreground=theme.X_COLOUR if w == 1 else theme.O_COLOUR)
@@ -437,6 +437,11 @@ class PlayPage(Page):
 
     def _render_info(self, d: dict | None, caption: str) -> None:
         self.top_table.delete(*self.top_table.get_children())
+        details = bool(self.heat.get())  # no hints unless asked for: only the win probability
+        if details and not self.top_table.winfo_ismapped():
+            self.top_table.pack(fill="x", pady=(px(6), 0), before=self.pv)
+        elif not details:
+            self.top_table.pack_forget()
         if not d or d.get("value") is None:
             self.info_caption.configure(text="")
             self.info_big.configure(text="")
@@ -449,6 +454,9 @@ class PlayPage(Page):
                                 foreground=theme.X_COLOUR if side == "X" else theme.O_COLOUR)
         speed = f", {d['seconds']:.2f} s" if d.get("seconds") else ""
         self.info_text.configure(text=f"win probability for {side} ({d.get('simulations', 0)} simulations{speed})")
+        if not details:
+            self.pv.configure(text='Tick "Show what the agent thinks" to see the moves it considers.')
+            return
         for t in (d.get("top") or [])[:6]:
             self.top_table.insert("", "end", text=move_name(t["move"], self.size),
                                   values=(pct(t["share"]), pct(t["prior"]), "-" if t["q"] is None else f"{50 * (t['q'] + 1):.1f}"))

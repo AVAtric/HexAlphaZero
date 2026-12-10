@@ -4,6 +4,17 @@ The release workflow publishes the section of a version as its GitHub release no
 
 ## Unreleased
 
+- **Stone pictures**: the red and blue stones on every board are cut from photos (`img/red.png`,
+  `img/blue.png`; `packaging/make_stones.py` makes the board versions), with a light ring on the last move.
+- **Show what the agent thinks is off by default.** Without it the Play page shows only the win
+  probability: no heatmap, top moves, expected line or move tips that would give moves away.
+- **Expert mode and the play / analysis device moved to File > Settings...** (Expert mode is also in the
+  View menu); the sidebar is calmer. Changes to simulations and analysis in the Settings apply to an
+  open game at once.
+- The numbers of the expected continuation are readable on every heatmap colour.
+- Free space for all runs no longer fails when a run starts training meanwhile.
+- A new README with direct download links for every system, and a clearer wiki (a guide on the home
+  page, one section per page, settings, troubleshooting for source installations).
 - Windows: training no longer stops when the window reads the run's status at the very moment the
   training writes it ("Access is denied"); file updates wait briefly for the reader instead.
 - The detailed documentation moved from the README to the [wiki](https://github.com/AVAtric/HexAlphaZero/wiki/Home).

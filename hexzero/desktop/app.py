@@ -165,15 +165,6 @@ class App:
             self.nav[name] = b
             self.tk.bind_all(f"<Control-Key-{i}>", lambda e, n=name: self.show(n))
         ttk.Frame(side, style="Sidebar.TFrame").pack(fill="both", expand=True)
-        exp = ttk.Checkbutton(side, text="Expert mode", variable=self.expert, command=self._expert_changed)
-        exp.pack(anchor="w", padx=px(6), pady=(0, px(10)))
-        Tooltip(exp, "Shows every training setting and the control room on the Play page (how the AI decides).")
-        ttk.Label(side, text="Play / analysis device", style="Small.TLabel").pack(anchor="w", padx=px(6))
-        dev = ttk.Combobox(side, textvariable=self.device, values=available_devices(), state="readonly", width=12)
-        dev.pack(anchor="w", padx=px(6), pady=(px(2), px(10)))
-        dev.bind("<<ComboboxSelected>>", lambda e: self._device_changed())
-        Tooltip(dev, "Where Play, Game review, Analysis and Arena run their networks. "
-                     "cpu has the lowest latency for small networks.")
         self.project_label = ttk.Label(side, style="Small.TLabel", wraplength=px(170), justify="left")
         self.project_label.pack(anchor="w", padx=px(6))
         Tooltip(self.project_label, lambda: f"Project folder: {self.services.root}\nFile > Open project folder... changes it.")
@@ -207,6 +198,7 @@ class App:
             view.add_command(label=label, accelerator=f"Ctrl+{i}", command=lambda n=name: self.show(n))
         view.add_separator()
         view.add_checkbutton(label="Expert mode", variable=self.expert, command=self._expert_changed)
+        view.add_command(label="Settings...", command=self.preferences)
         menu.add_cascade(label="View", menu=view)
         helpm = tk.Menu(menu, tearoff=False)
         helpm.add_command(label="Getting started", command=lambda: self.show("overview", guide=True))

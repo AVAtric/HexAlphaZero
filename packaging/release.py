@@ -114,11 +114,15 @@ def bump(version: str, code_only: bool = False) -> list[str]:
         return changed
     if "-" not in version:  # the README advertises full releases only
         text = README.read_text(encoding="utf-8")
-        new = _sub_once(r"\[!\[Download [^\]]+\]\(https://img\.shields\.io/badge/download-.+?-brightgreen\)\]",
-                        f"[![Download {version}](https://img.shields.io/{badge(version)}brightgreen)]", text,
+        new = _sub_once(r'badge/download-[^"]+?-brightgreen" alt="Download [^"]+"',
+                        f'{badge(version)}brightgreen" alt="Download {version}"', text,
                         "the download badge in README.md")
         new = _sub_once(r"The current version is \*\*[^*]+\*\*", f"The current version is **{version}**", new,
                         "'The current version is **...**' in README.md")
+        new, files = re.subn(r"HexAlphaZero-\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?-(win64|OSXarm64|linux64)\.zip",
+                             lambda m: f"HexAlphaZero-{version}-{m.group(1)}.zip", new)
+        if not files:
+            raise ReleaseError("could not find the download links in README.md")
         if new != text:
             README.write_text(new, encoding="utf-8")
             changed.append(str(README.relative_to(ROOT)))

@@ -37,9 +37,18 @@ which applies to those snapshots only.
 
 ## Third-party components
 
-HexAlphaZero only uses components under permissive licenses (MIT, BSD, Apache 2.0, PSF, ISC, Zlib),
-which are compatible with both the AGPL-3.0 and commercial licensing. See the README section
-"Third-party components" and the `THIRD-PARTY-NOTICES.txt` file in every application.
+HexAlphaZero only depends on, and the applications only contain, components under permissive
+licenses (MIT, BSD, Apache 2.0, PSF, ISC, Zlib), which are compatible with both the AGPL-3.0 and
+commercial licensing. The main ones are PyTorch (BSD-3-Clause), NumPy (BSD-3-Clause), psutil
+(BSD-3-Clause), Python (PSF) and Tcl/Tk, the toolkit of the window through Python's tkinter (BSD-style
+Tcl/Tk license). PyInstaller, which builds the executables, is GPL-2.0 with an exception that explicitly
+allows any license for the programs it builds.
+
+Every application contains `THIRD-PARTY-NOTICES.txt` with the license texts of all bundled components,
+including Python and Tcl/Tk. The release build refuses copyleft (GPL, LGPL, AGPL) and noncommercial
+licenses, and native libraries such as GNU readline or Qt: see
+[`packaging/licenses.py`](packaging/licenses.py). Optional tools that are not part of the applications
+(matplotlib, pytest, tensorboard) are also permissively licensed.
 
 ## Contributions
 

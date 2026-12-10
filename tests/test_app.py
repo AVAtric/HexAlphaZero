@@ -52,6 +52,22 @@ def test_desktop_helpers():
     assert widgets.heat_colour(0) == "#262c3b" and widgets.diverging_colour(1) == "#3dd68c"
 
 
+def test_stone_pictures():
+    """The shipped stones decode, are round (transparent corners) and scale without fringes."""
+    import numpy as np
+    from hexzero.desktop import stones
+
+    for name in stones.FILES.values():
+        img = stones.png_decode((stones.STONE_DIR / name).read_bytes())
+        assert img.shape == (256, 256, 4) and img[0, 0, 3] == 0 and img[128, 128, 3] == 255
+        small = stones.resample(img, 37)
+        assert small.shape == (37, 37, 4) and small[0, 0, 3] == 0 and small[18, 18, 3] == 255
+        edge = small[small[..., 3] > 0]
+        assert edge[..., :3].max(axis=1).min() > 20  # no dark halo where the stone meets the background
+    sample = np.random.default_rng(0).integers(0, 256, (5, 7, 4), dtype=np.uint8)
+    assert (stones.png_decode(stones.png_encode(sample)) == sample).all()
+
+
 def _display_available() -> bool:
     return sys.platform in ("win32", "darwin") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 

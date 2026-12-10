@@ -14,14 +14,16 @@ TEXT = "#e6e9ef"
 MUTED = "#8a93a6"
 ACCENT = "#7c9cff"
 ACCENT_DARK = "#5b78d6"
-X_COLOUR = "#e5484d"
-O_COLOUR = "#3e8ef7"
+X_COLOUR = "#d9573f"   # close to the red stone picture, bright enough for text on the dark background
+O_COLOUR = "#3f86d0"   # close to the blue stone picture
+X_LIGHT = "#f4b2a3"    # numbers and marks on red stones
+O_LIGHT = "#a9cdf2"    # numbers and marks on blue stones
 GOOD = "#3dd68c"
 WARN = "#f5a524"
 BAD = "#f2555a"
 CELL = "#262c3b"
 CELL_HOVER = "#323a4e"
-SERIES = ["#7c9cff", "#e5484d", "#3dd68c", "#f5a524", "#c084fc", "#3e8ef7", "#f472b6", "#94a3b8"]
+SERIES = ["#7c9cff", "#d9573f", "#3dd68c", "#f5a524", "#c084fc", "#3f86d0", "#f472b6", "#94a3b8"]
 STATE_COLOURS = {"running": ACCENT, "active": ACCENT, "finished": GOOD, "stopped": WARN, "interrupted": WARN,
                  "error": BAD, "idle": MUTED, "unknown": MUTED, "launching": ACCENT}
 

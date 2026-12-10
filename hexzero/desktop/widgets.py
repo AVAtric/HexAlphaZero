@@ -13,6 +13,7 @@ from tkinter import ttk
 from typing import Any, Callable, Sequence
 
 from . import theme
+from .stones import stones
 from .theme import px
 
 log = logging.getLogger("hexalphazero.gui")
@@ -540,16 +541,20 @@ class HexBoard(tk.Canvas):
                 self.create_polygon(*self._hex(cx, cy, 0.86), fill="", outline="#ffffff", width=max(2, round(s * 0.1)))
             player = v or (to_play * (1 if pv[idx] % 2 == 0 else -1) if v == 0 and idx in pv else 0)
             if player:
-                base, light = ((theme.X_COLOUR, "#ff8a8e") if player == 1 else (theme.O_COLOUR, "#8dbcff"))
+                base, light = ((theme.X_COLOUR, theme.X_LIGHT) if player == 1 else (theme.O_COLOUR, theme.O_LIGHT))
                 r = s * 0.66
-                if v:  # flat stone, no highlight
+                image = stones().get(self, player, round(2 * r)) if v else None
+                if image is not None:  # the stone picture (hexzero/desktop/stones/)
+                    self.create_image(round(cx), round(cy), image=image)
+                elif v:  # flat stone if the picture is not available
                     self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=base, outline="")
                 else:  # expected continuation: hollow "ghost" stone with its order
-                    self.create_oval(cx - r, cy - r, cx + r, cy + r, outline=base, width=max(2, round(s * 0.12)))
+                    self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=theme.CELL, outline=base,
+                                     width=max(2, round(s * 0.12)))  # dark inside: the number reads on any heat
                     self.create_text(cx, cy, text=str(pv[idx] + 1), fill=light, font=small)
             if v and idx == st.get("last"):  # last move: a thin ring inside the stone
-                d = s * 0.3
-                self.create_oval(cx - d, cy - d, cx + d, cy + d, outline=theme.BG, width=max(2, round(s * 0.08)))
+                d = s * 0.28
+                self.create_oval(cx - d, cy - d, cx + d, cy + d, outline=light, width=max(2, round(s * 0.07)))
             text = labels[idx] if labels and idx < len(labels) and labels[idx] and not (v == 0 and idx in pv) else ""
             if text and not (v and idx == st.get("last")):
                 self.create_text(cx, cy, text=text, fill="#ffffff" if v else theme.TEXT, font=small)
