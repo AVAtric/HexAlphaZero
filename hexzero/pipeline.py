@@ -23,7 +23,7 @@ from .network import HexNet, count_parameters
 from .replay_buffer import ReplayBuffer
 from .selfplay import SelfPlayEngine
 from .trainer import NonFiniteLoss, Trainer
-from .utils import MetricsWriter, load_checkpoint, resolve_device, save_checkpoint, seed_everything, setup_logging
+from .utils import MetricsWriter, close_file_logging, load_checkpoint, resolve_device, save_checkpoint, seed_everything, setup_logging
 
 log = logging.getLogger("hexzero")
 
@@ -220,6 +220,7 @@ class AlphaZeroPipeline:
             self._status(final, "")
             self.selfplay.close()
             self.metrics.close()
+            close_file_logging()
 
     @staticmethod
     def _install_signal_handlers() -> dict:

@@ -37,7 +37,10 @@ def seed_everything(seed: int) -> None:
 def setup_logging(log_file: Path | None = None, level: int = logging.INFO) -> None:
     root = logging.getLogger("hexzero")
     root.setLevel(level)
-    root.handlers.clear()
+    for handler in list(root.handlers):  # closed, so no log file stays open (Windows cannot delete it)
+        root.removeHandler(handler)
+        if isinstance(handler, logging.FileHandler):
+            handler.close()
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S")
     console = logging.StreamHandler(sys.stdout)
     console.setFormatter(fmt)
@@ -48,6 +51,15 @@ def setup_logging(log_file: Path | None = None, level: int = logging.INFO) -> No
         fh.setFormatter(fmt)
         root.addHandler(fh)
     root.propagate = False
+
+
+def close_file_logging() -> None:
+    """Close the log files of :func:`setup_logging`; console logging continues."""
+    root = logging.getLogger("hexzero")
+    for handler in list(root.handlers):
+        if isinstance(handler, logging.FileHandler):
+            root.removeHandler(handler)
+            handler.close()
 
 
 class MetricsWriter:
