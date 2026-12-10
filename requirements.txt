@@ -5,6 +5,9 @@ numpy>=2.5
 fastapi>=0.166              # GUI (python -m hexzero gui)
 uvicorn[standard]>=0.56     # GUI web server
 psutil>=7.2                 # GUI: monitor and kill training runs
+pywebview>=6.2              # GUI: own application window (without it the GUI opens in the browser)
+QtPy>=2.4; sys_platform == "linux"        # GUI window on Linux (Qt WebEngine)
+PySide6>=6.12; sys_platform == "linux"
 matplotlib>=3.11            # optional: python -m hexzero plot
 pytest>=9.2                 # optional: python -m pytest
 httpx2>=2.18                # optional: lets the tests exercise the GUI's HTTP API

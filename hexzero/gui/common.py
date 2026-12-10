@@ -1,0 +1,132 @@
+"""Helpers shared by the GUI services: errors, JSON files, devices and process checks."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import torch
+
+try:
+    import psutil
+except ImportError:  # psutil is optional: only needed to force-stop a training run
+    psutil = None
+
+RANDOM = "random"
+ROLLOUT = "rollout"
+
+
+DEVICES = ("auto", "cpu", "mps", "cuda")
+
+
+def available_devices() -> list[str]:
+    """Compute devices usable on this machine (besides "auto")."""
+    out = ["cpu"]
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        out.append("mps")
+    if torch.cuda.is_available():
+        out.append("cuda")
+    return out
+
+
+def check_device(name: str, allow_auto: bool = True) -> str:
+    if name not in DEVICES or (name == "auto" and not allow_auto):
+        raise ServiceError(f"unknown device {name!r}")
+    if name != "auto" and name not in available_devices():
+        raise ServiceError(f"device {name!r} is not available on this machine "
+                           f"(available: {', '.join(available_devices())})")
+    return name
+
+
+class ServiceError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    rows = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    try:
+                        rows.append(json.loads(line))
+                    except ValueError:  # a partially written last line
+                        pass
+    except OSError:
+        pass
+    return rows
+
+
+def tail_lines(path: Path, lines: int) -> list[str]:
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 200 * lines))
+            data = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return data.splitlines()[-lines:]
+
+
+def training_process(status: dict):
+    """The live process recorded in a run's status file, or None if it no longer exists.
+
+    Guards against PID reuse (e.g. after a reboot): the process must have been created
+    before the run wrote its start time."""
+    pid = status.get("pid")
+    if not pid or psutil is None:
+        return None
+    try:
+        proc = psutil.Process(int(pid))
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return None
+        started = status.get("started")
+        if started is not None and proc.create_time() > float(started) + 2.0:
+            return None
+        return proc
+    except (psutil.Error, ValueError, TypeError):
+        return None
+
+
+def pid_alive(status: dict) -> bool:
+    if not status.get("pid"):
+        return False
+    if psutil is None:
+        return True  # unknown without psutil: trust status.json
+    return training_process(status) is not None
+
+
+def console_errors(path: Path) -> list[str]:
+    """The traceback (if any) printed to console.log by the most recent launch."""
+    lines = tail_lines(path, 400)
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith("=== "):  # header written at every launch
+            lines = lines[i + 1:]
+            break
+    for i, ln in enumerate(lines):
+        if ln.startswith("Traceback") or ln.startswith("error:"):
+            return lines[i:]
+    return []
+
+
+def jsonable(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(v) for v in value]
+    return value

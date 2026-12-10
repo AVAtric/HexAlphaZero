@@ -1,5 +1,5 @@
 /* Minimal dependency-free SVG charts: multi-series line chart with hover tooltip, bar chart. */
-"use strict";
+import { svgEl } from "./hexboard.js";
 
 const PALETTE = ["#7c9cff", "#3dd68c", "#f5a524", "#e5484d", "#3e8ef7", "#c084fc", "#2dd4bf", "#f472b6"];
 
@@ -137,4 +137,4 @@ function barChart(container, items, opts = {}) {
   });
 }
 
-window.charts = { lineChart, barChart, fmt, PALETTE };
+export { lineChart, barChart, fmt, PALETTE };

@@ -7,14 +7,16 @@
 **AlphaZero reinforcement learning for the board game [Hex](https://en.wikipedia.org/wiki/Hex_(board_game)).**
 The agent learns Hex purely from self-play: no human games, no hand-crafted rewards. A neural
 network guides a Monte-Carlo tree search, the search produces better moves than the network
-alone, and the network is trained to predict those moves and the game results. A web GUI lets you
-train, watch, play against and analyse the agent.
+alone, and the network is trained to predict those moves and the game results. A desktop application lets
+you train, watch, play against and analyse the agent; every feature is also available on the command line.
 
 [![Python 3.11-3.14](https://img.shields.io/badge/python-3.11--3.14-blue)](#installation)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
-[![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#installation)
+[![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#download)
+[![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
+[![Latest release](https://img.shields.io/github/v/release/AVAtric/HexAlphaZero)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
 
-- **Contents**: [Features](#features) - [Installation](#installation) - [Quick start](#quick-start) -
+- **Contents**: [Features](#features) - [Download](#download) - [Installation from source](#installation-from-source) - [Quick start](#quick-start) -
   [GUI](#the-gui) - [Templates](#templates) - [How the software learns](#how-the-software-learns) -
   [Command line](#command-line) -
   [How it works](#how-it-works) - [Troubleshooting](#troubleshooting) - [License](#license)
@@ -32,20 +34,50 @@ train, watch, play against and analyse the agent.
   rates diverge, which device trains faster and, from controlled runs, which hyperparameter values learn
   faster. Findings come with their evidence; only statistically certain ones change templates
   automatically, every change is logged and can be reverted. A diverging run heals itself.
-- Web GUI: start/stop/resume training and switch it between devices, play against the agent,
+- **Desktop application** for macOS, Windows and Linux (no Python needed) with its own window and
+  live updates over a WebSocket; the same interface also runs in a browser or on a remote machine.
+- GUI: start/stop/resume training and switch it between devices, play against the agent,
   arena matches and tournaments, game replay with mistake detection, opening statistics and a
   position explorer.
 - Runs on macOS (Apple Silicon, GPU via `mps`), Linux and Windows (NVIDIA GPU via `cuda`, or CPU).
 - A pretrained 7x7 network to play with right away.
 
-## Installation
+## Download
+
+Ready-to-run applications are attached to every [release](https://github.com/AVAtric/HexAlphaZero/releases/latest). No Python installation is needed;
+the pretrained 7x7 network and the base templates are included.
+
+| System | File | Start |
+|---|---|---|
+| macOS 14 or newer, Apple Silicon | `HexAlphaZero-<version>-macos-arm64.zip` | Unzip, move `HexAlphaZero.app` to Applications. The first time: right-click it, **Open**, then **Open** again (the app is not signed with a paid Apple certificate). Or: `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
+| Windows 10/11, x64 | `HexAlphaZero-<version>-windows-x64.zip` | Unzip, double-click `HexAlphaZero.exe`. In the SmartScreen dialog choose **More info**, **Run anyway**. |
+| Windows 11 on ARM | `HexAlphaZero-<version>-windows-arm64.zip` | As above. |
+| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux-x64.tar.gz` | `tar xzf HexAlphaZero-*-linux-x64.tar.gz`, then `./HexAlphaZero/HexAlphaZero`. |
+| Linux ARM64 | `HexAlphaZero-<version>-linux-arm64.tar.gz` | As above. |
+
+Started without arguments the application opens its window. Your runs, templates and saved games are
+kept in the folder `HexAlphaZero` in your home folder (choose another with `--root <folder>` or the
+environment variable `HEXALPHAZERO_HOME`). The same program is the command line:
+
+```bash
+HexAlphaZero train --template hex7          # Linux: ./HexAlphaZero/HexAlphaZero ...
+hexalphazero-cli.exe train --template hex7  # Windows: the console version next to HexAlphaZero.exe
+HexAlphaZero.app/Contents/MacOS/HexAlphaZero train --template hex7   # macOS
+```
+
+The applications train on the CPU, and on a Mac also on the Apple GPU. For an NVIDIA GPU (CUDA), or on
+an Intel Mac (PyTorch no longer publishes builds for it), install from source as described below.
+The applications are built and tested for every release by
+[GitHub Actions](.github/workflows/release.yml) from this repository.
+
+## Installation from source
 
 ### Requirements
 
 | | |
 |---|---|
 | Python | **3.13 recommended** (3.11 to 3.14 work). The commands below pin 3.13 on purpose: a bare `python3 -m venv` uses whatever version happens to be installed. To use another supported version, replace `3.13` in the commands. |
-| OS | macOS 14 (Sonoma) or newer on Apple Silicon, Linux (x86-64 or ARM64), Windows 10/11 (x86-64). Current PyTorch has no builds for Intel Macs, older macOS versions or Windows on ARM. |
+| OS | macOS 14 (Sonoma) or newer on Apple Silicon, Linux (x86-64 or ARM64), Windows 10/11 (x86-64, or ARM64 with the CPU build of PyTorch). Current PyTorch has no builds for Intel Macs or older macOS versions. |
 | Hardware | Any modern CPU is enough for the 5x5 and 7x7 templates. An Apple Silicon or NVIDIA GPU speeds up training of larger networks (9x9, 11x11). |
 | Disk | About 2 GB for PyTorch and the other packages |
 | Tools | [git](https://git-scm.com/downloads) (or download the ZIP from GitHub) |
@@ -150,8 +182,9 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-This installs current versions of PyTorch, NumPy, FastAPI, uvicorn, psutil, matplotlib, pytest
-and httpx2 (see [`requirements.txt`](requirements.txt)).
+This installs current versions of PyTorch, NumPy, FastAPI, uvicorn, psutil, pywebview (the application
+window; on Linux with PySide6 for Qt WebEngine), matplotlib, pytest and httpx2 (see
+[`requirements.txt`](requirements.txt)).
 
 **GPU support**
 
@@ -162,8 +195,8 @@ and httpx2 (see [`requirements.txt`](requirements.txt)).
   from the [PyTorch "Get Started" page](https://pytorch.org/get-started/locally/) (select pip,
   Windows, CUDA), then run `python -m pip install -r requirements.txt` again.
 
-Optional: `python -m pip install -e .` additionally installs a `hexzero` command
-(`hexzero gui` instead of `python -m hexzero gui`). `python -m pip install tensorboard` enables
+Optional: `python -m pip install -e .` additionally installs a `hexalphazero` command
+(`hexalphazero train ...` instead of `python -m hexzero train ...`). `python -m pip install tensorboard` enables
 TensorBoard logs of the training metrics.
 
 ### 4. Verify the installation
@@ -175,13 +208,14 @@ python -m pytest                 # about 20 s; all tests should pass
 
 ## Quick start
 
-1. **Open the GUI** and play against the pretrained network:
+1. **Open the GUI** and play against the pretrained network: start the [application](#download), or from
+   source:
 
    ```bash
-   python -m hexzero gui
+   python main.py            # or: python -m hexzero
    ```
 
-   Your browser opens `http://localhost:8765`. Go to **Play**, choose `pretrained/hex7_iter25` as the
+   The HexAlphaZero window opens. Go to **Play**, choose `pretrained/hex7_iter25` as the
    agent and click the board. `pretrained/hex7_iter25.pt` is a 7x7 network after 25 iterations (~22 min
    on an 8-core CPU). It beats an MCTS with 400 random-rollout simulations 40-0 while using only 100
    simulations itself, but it is still weak by human standards.
@@ -213,12 +247,18 @@ CPU instead, add `--set device=cpu` or choose `cpu` in the GUI.
 ## The GUI
 
 ```bash
-python -m hexzero gui
+python main.py                    # the application window (also: python -m hexzero, or the app)
+python -m hexzero gui --browser   # the same interface in the web browser
+python -m hexzero gui --no-browser --host 0.0.0.0   # only the server, e.g. on a remote machine
 ```
 
-This starts a local web server and opens `http://localhost:8765` in the browser. It works
-the same on Windows, macOS and Linux and needs no internet connection. Stop it with Ctrl+C;
-training runs started from the GUI keep running in their own process.
+The interface is a local web application: a small server on this computer (FastAPI) and pages that it
+shows in the application's own window, which uses the system's web engine (WebKit on macOS, Edge
+WebView2 on Windows, Qt WebEngine on Linux). The same pages can therefore also run in any browser, on
+this or another computer. The server pushes changes over a WebSocket (runs, logs, jobs, templates), so
+the pages update as soon as something happens without polling; the dot at the bottom of the sidebar
+shows the connection. Nothing needs the internet. Closing the window ends the GUI; training runs
+started from it keep running in their own process and appear again when the GUI is reopened.
 
 | Page | What you can do |
 |---|---|
@@ -236,7 +276,8 @@ Devices this machine does not have are disabled. The GUI works in Chrome, Safari
 
 `--host 0.0.0.0` makes the GUI reachable from other machines (for example to watch a run on
 another computer). Anyone who can reach the port can then start and stop training, so only do
-this on a trusted network. Other options: `--port`, `--no-browser`, `--root <project dir>`.
+this on a trusted network. Other options: `--port` (another free port is used when it is taken), `--browser`, `--no-browser`,
+`--root <project dir>`.
 
 Runs started from the command line appear in the GUI as well, and can be stopped from it.
 Runs started with a HexAlphaZero version older than the GUI are shown as "active" and can only
@@ -244,8 +285,9 @@ be monitored; stop them in their terminal and resume them to get full control.
 
 ## Command line
 
-Run these inside the activated environment, from the project folder. `python -m hexzero <command> --help`
-lists all options of a command.
+Run these inside the activated environment, from the project folder; with the downloaded application,
+replace `python -m hexzero` by the application (see [Download](#download)). Without a command the GUI
+opens. `python -m hexzero <command> --help` lists all options of a command.
 
 ```bash
 python -m hexzero templates                                  # list templates with time estimates
@@ -258,7 +300,8 @@ python -m hexzero play runs/hex7/checkpoints/best.pt --human first
 python -m hexzero arena runs/hex7/checkpoints/best.pt rollout --games 40 --sims 200
 python -m hexzero arena runs/hex7/checkpoints/best.pt random --games 40   # sanity check
 python -m hexzero plot runs/hex7                             # -> runs/hex7/metrics.png
-python -m hexzero gui                                        # graphical interface
+python -m hexzero                                            # graphical interface (same as: gui)
+python -m hexzero --version
 python -m pytest
 ```
 
@@ -267,8 +310,10 @@ Any config value can be overridden from the command line with
 
 ## Templates
 
-A template is a TOML file in [`templates/`](templates) that describes a training run (before version
-0.3 this folder was called `configs/`; old files there are still listed and can be copied). Templates
+A template is a TOML file that describes a training run. The base templates ship with the program
+([`hexzero/base_templates/`](hexzero/base_templates)); your own templates are kept in `templates/` of the
+project folder (before version 0.3 this folder was called `configs/`; old files there are still listed
+and can be copied). Templates
 are managed on the **Templates** page of the GUI:
 
 - **Base templates** ship with HexAlphaZero and are read-only, so they stay a reliable reference. Copy
@@ -372,7 +417,9 @@ both versions (ideally three runs each) on the same computer.
 | `hexzero/learning.py` | Learning engine: run summaries, speed model of the computer, insights with statistical tests (exact Mann-Whitney, permutation test), template changes they recommend. |
 | `hexzero/advisor.py` | Time estimates, template checks with fixes, and the template wizard. |
 | `hexzero/agent.py` | Playing agent with analysis (win probability, top moves, PV), plus an adapter for `HexPosition.human_vs_machine`. |
-| `hexzero/gui/` | FastAPI backend (`server.py` routes, `services.py`: run discovery, training processes, analysis, match/tournament jobs) and a dependency-free frontend in `static/` (SVG hex board, SVG charts). |
+| `hexzero/cli.py`, `hexzero/runtime.py` | Command line (the GUI is the default command); where the program runs (source, package or executable), the project folder and how to start training processes. |
+| `hexzero/gui/` | `app.py` opens the window, browser or server; `server.py` has the REST routes and the `/ws` WebSocket; `live.py` watches the project and announces changes; `workspace.py` (runs, checkpoints, games), `training.py` (training processes), `analysis.py` (positions, MCTS), `jobs.py` (matches, tournaments, Elo), `template_service.py` (templates and learning). The frontend in `static/` is dependency-free: ES modules in `js/` (`core.js`, one module per page in `views/`), an SVG hex board and SVG charts. |
+| `packaging/` | PyInstaller spec, launcher and icons of the desktop application; [`release.yml`](.github/workflows/release.yml) builds it for every system. |
 
 ### Conventions
 
@@ -419,12 +466,17 @@ it stops after the current iteration. Games saved from the GUI go to `saved_game
 | `configs/hex7.toml` not found | The folder is called `templates/` since version 0.3: use `--template hex7` (old `configs/...` paths are redirected automatically when the file exists in `templates/`). |
 | The time estimate is marked "rough" | No run of a similar size has been trained on this computer yet. After the first iterations of a run the estimates are based on measurements. |
 | `error: ... already contains a run` | The run name exists. Resume it (`--resume`) or choose another `run_name`. |
-| The GUI does not start: "address already in use" | Another program (or a second GUI) uses port 8765: `python -m hexzero gui --port 8766`. |
+| The window does not open, the browser opens instead | The message in the terminal names the reason. On Linux the window needs Qt WebEngine (`python -m pip install PySide6 QtPy`) and the usual desktop libraries; on Windows the Edge WebView2 runtime (included in Windows 11). The GUI works the same in the browser. |
+| macOS says the app "cannot be opened" or "is damaged" | It is not signed with a paid certificate: right-click, **Open**, **Open**; or `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
+| The sidebar shows "Reconnecting..." | The GUI server was stopped or restarted. The page reconnects on its own and polls meanwhile. |
 | Training is slow or unstable on `mps` | Choose `cpu` in the GUI (**Switch device** for a running run) or add `--set device=cpu`. |
 | Using a Linux server without a desktop | Start the GUI with `python -m hexzero gui --no-browser` and forward the port: `ssh -L 8765:localhost:8765 user@server`, then open `http://localhost:8765` locally. |
-| The GUI shows an old version after an update | Reload the page without the cache (Ctrl+Shift+R, on macOS Cmd+Shift+R). |
+| The GUI shows an old version after an update (browser) | Reload the page without the cache (Ctrl+Shift+R, on macOS Cmd+Shift+R). |
 
 ## Updating
+
+The application: download the new release and replace the old one; your project folder is kept.
+From source:
 
 ```bash
 git pull

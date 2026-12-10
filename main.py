@@ -1,13 +1,11 @@
-"""Entry point kept for convenience (e.g. PyCharm run configurations).
+"""Start HexAlphaZero from a source checkout (e.g. a PyCharm run configuration).
 
-    python main.py train --template hex7
-    python main.py play runs/hex7/checkpoints/best.pt
+    python main.py                       # opens the GUI
+    python main.py train --template hex7 # any command of the command line
 
-Equivalent to ``python -m hexzero ...``.
+Equivalent to ``python -m hexzero ...`` and to the ``hexalphazero`` executable.
 """
-import sys
-
 from hexzero.cli import main
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["train", "--template", "hex7"])
+    main()

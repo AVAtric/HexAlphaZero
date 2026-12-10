@@ -11,6 +11,7 @@ from hexzero import advisor
 from hexzero.config import Config, config_from_dict, load_config, validate
 from hexzero.learning import LearningEngine, build_knowledge, changes_for, mann_whitney_p, summarize_run
 from hexzero.pipeline import TEMPLATE_FILE, AlphaZeroPipeline, machine_id
+from hexzero.runtime import BASE_TEMPLATES_DIR
 from hexzero.templates import (BASE_TEMPLATES, SCHEMA, TemplateError, TemplateStore, dumps_toml, flatten, schema,
                                unflatten)
 
@@ -49,7 +50,7 @@ def test_base_templates_are_valid_and_described():
     for name in BASE_TEMPLATES:
         t = names[name]
         assert "error" not in t and t["base"] and t["read_only"] and t["description"]
-        load_config(REPO / "templates" / f"{name}.toml")  # [meta] is ignored by the loader
+        load_config(BASE_TEMPLATES_DIR / f"{name}.toml")  # [meta] is ignored by the loader
 
 
 def test_validation_rejects_settings_that_never_work():
@@ -64,11 +65,12 @@ def test_validation_rejects_settings_that_never_work():
 # ----------------------------------------------------------------------------- store
 def test_template_store_crud_and_protection(tmp_path):
     (tmp_path / "templates").mkdir()
-    (tmp_path / "templates" / "hex7.toml").write_text((REPO / "templates" / "hex7.toml").read_text())
+    (tmp_path / "templates" / "hex7.toml").write_text('run_name = "shadow"\n')  # base templates win
     (tmp_path / "configs").mkdir()  # the folder name before 0.3
     (tmp_path / "configs" / "old.toml").write_text('run_name = "old"\n[game]\nboard_size = 5\n')
     store = TemplateStore(tmp_path)
-    assert {t["name"] for t in store.list()} == {"hex7", "old"}
+    assert {t["name"] for t in store.list()} == {*BASE_TEMPLATES, "old"}
+    assert store.read("hex7")["base"] and store.read("hex7")["path"] == "built-in: hex7.toml"
     assert store.read("old")["legacy"] and store.read("old")["read_only"]
 
     copy = store.copy("hex7", "mine")
@@ -214,7 +216,8 @@ def test_wizard_applies_certain_findings(tmp_path):
 # ----------------------------------------------------------------------------- adaptation (GUI service)
 def test_auto_adaptation_is_logged_once_and_revertible(tmp_path):
     pytest.importorskip("fastapi")
-    from hexzero.gui.services import TemplateService, Workspace
+    from hexzero.gui.template_service import TemplateService
+    from hexzero.gui.workspace import Workspace
 
     (tmp_path / "templates").mkdir()
     for k in range(3):

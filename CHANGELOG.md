@@ -1,0 +1,53 @@
+# Changelog
+
+The release workflow publishes the section of a version as its GitHub release notes.
+
+## 0.4.0
+
+HexAlphaZero is now a desktop application: download it for your system, start it, and its window opens.
+
+### Highlights
+
+- **Desktop application for every system.** Executables for macOS (Apple Silicon), Windows (x64 and ARM64) and Linux (x64 and ARM64) are built and tested automatically by GitHub Actions for every release. No Python installation is needed. The pretrained 7x7 network and the base templates are included.
+- **Own application window.** The GUI opens in a native window that uses the system's own web engine (WebKit on macOS, Edge WebView2 on Windows, Qt WebEngine on Linux). `gui --browser` opens it in the web browser instead, `gui --no-browser` only starts the server, for example on a remote machine. Without a usable web engine the browser opens automatically.
+- **The GUI is the default.** Starting the application without arguments, `python main.py` or `python -m hexzero` opens the GUI. Every command line command works as before: `hexalphazero train --template hex7`, `hexalphazero play ...` and so on.
+- **Live updates over a WebSocket.** The pages no longer poll the server every few seconds: the server watches runs, logs, jobs and templates and tells the open pages what changed, so training progress, logs and match results appear as they happen. If the connection drops, the pages fall back to polling and reconnect on their own. A foreign web page cannot connect to it.
+
+### Changed
+
+- Project folder: the current folder when it already is a project (as in a source checkout), else `~/HexAlphaZero`; `--root` or the environment variable `HEXALPHAZERO_HOME` choose another one. The pretrained network is copied into `pretrained/` of a new project folder.
+- The base templates now ship inside the package (`hexzero/base_templates/`) and are read-only; your own templates stay in `templates/` of the project. Old paths such as `--config templates/hex7.toml` or `configs/hex7.toml` keep working.
+- New command name `hexalphazero` (the old `hexzero` still works) and `--version`.
+- The training API takes a template name (`"template": "hex7"`) instead of a file path.
+
+### Internal
+
+- The GUI backend is split into focused modules (`workspace`, `training`, `analysis`, `jobs`, `template_service`, `live`, `app`) and the frontend into ES modules (`static/js/core.js`, one module per page).
+- `hexzero/runtime.py` knows whether HexAlphaZero runs from source, as an installed package or as an executable, and how to start training processes in each case.
+- Tests run on Linux, Windows and macOS for every push.
+
+### Upgrading from 0.3.0
+
+From source: `git pull`, then `python -m pip install --upgrade -r requirements.txt` (adds pywebview). Templates you created stay in `templates/`. If a copy of a base template (`smoke`, `hex7`, `hex9`, `hex11`) is still in your `templates/` folder, the built-in one is used; copy it under a new name if you changed it.
+
+### Notes on the executables
+
+- PyTorch in the executables runs on the CPU, and on macOS also on the Apple GPU (MPS). For an NVIDIA GPU (CUDA), install from source with the CUDA build of PyTorch.
+- macOS on Intel is not available: PyTorch no longer publishes builds for it. Use an Apple Silicon Mac or install from source.
+- The executables are not signed with a paid certificate. macOS: right-click HexAlphaZero.app, choose Open, then Open again (or run `xattr -dr com.apple.quarantine HexAlphaZero.app`). Windows: in the SmartScreen dialog choose "More info", then "Run anyway".
+- Linux needs the usual desktop libraries for the window (present on Ubuntu 22.04 or newer and similar distributions); without them the GUI opens in the browser.
+
+## 0.3.0
+
+- Templates page with a wizard, an editor for every setting with live time estimates and checks, copy and delete.
+- A learning engine that learns from every run (speed model, diverging learning rates, faster device, controlled comparisons) and adapts adaptive templates only when it is certain; every change is logged and revertible.
+- Self-healing training: a run whose loss becomes invalid restores its last good checkpoint, halves the learning rate and continues.
+- `configs/` renamed to `templates/`; commands `templates` and `insights`; stricter validation.
+
+## 0.2.0
+
+- HexAlphaZero branding, README rewrite, safe checkpoint loading, current dependencies.
+
+## 0.1.0
+
+- First release: PolyForm Noncommercial license, command line and packaging polish.

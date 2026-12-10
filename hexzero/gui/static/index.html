@@ -28,6 +28,7 @@
   <div class="sidebar-foot">
     <label title="Device for Play, Analysis, Game review and Arena (training has its own setting)">Play / analysis device
       <select id="sys-device"><option value="cpu">cpu</option><option value="mps">mps</option><option value="cuda">cuda</option></select></label>
+    <div id="live-state" class="live off">Connecting...</div>
     <div id="sysinfo"></div>
   </div>
 </nav>
@@ -253,8 +254,6 @@
   </section>
 </main>
 <div id="toast"></div>
-<script src="/static/hexboard.js"></script>
-<script src="/static/charts.js"></script>
-<script src="/static/app.js"></script>
+<script type="module" src="/static/js/main.js"></script>
 </body>
 </html>

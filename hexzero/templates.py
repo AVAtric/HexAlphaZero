@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import META_SECTION, Config, config_from_dict, validate
+from .runtime import BASE_TEMPLATES_DIR
 
 TEMPLATES_DIR = "templates"
 LEGACY_DIR = "configs"                # name of the folder before version 0.3
@@ -243,19 +244,28 @@ def dumps_toml(data: dict, header: str = "") -> str:
 class TemplateStore:
     """CRUD for the template files of a project."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, base_dir: Path = BASE_TEMPLATES_DIR):
         self.root = Path(root).resolve()
-        self.dir = self.root / TEMPLATES_DIR
+        self.base_dir = base_dir                 # base templates ship inside the package
+        self.dir = self.root / TEMPLATES_DIR     # the user's templates
         self.legacy_dir = self.root / LEGACY_DIR
 
     # ------------------------------------------------------------- reading
     def _paths(self) -> dict[str, Path]:
-        found: dict[str, Path] = {}
-        for folder in (self.dir, self.legacy_dir):  # templates/ wins over the old configs/ folder
+        found: dict[str, Path] = {name: self.base_dir / f"{name}.toml" for name in BASE_TEMPLATES
+                                  if (self.base_dir / f"{name}.toml").is_file()}
+        for folder in (self.dir, self.legacy_dir):  # base templates win, then templates/, then configs/
             if folder.is_dir():
                 for p in sorted(folder.glob("*.toml")):
-                    found.setdefault(p.stem, p)
+                    if not p.name.startswith("."):
+                        found.setdefault(p.stem, p)
         return found
+
+    def _display_path(self, p: Path) -> str:
+        try:
+            return p.relative_to(self.root).as_posix()
+        except ValueError:
+            return f"built-in: {p.name}"
 
     def path(self, name: str) -> Path:
         p = self._paths().get(name)
@@ -269,7 +279,7 @@ class TemplateStore:
 
     def read(self, name: str) -> dict:
         p = self.path(name)
-        info = {"name": name, "path": p.relative_to(self.root).as_posix(), "base": self.is_base(name),
+        info = {"name": name, "path": self._display_path(p), "base": p.parent == self.base_dir,
                 "legacy": p.parent == self.legacy_dir, "modified": p.stat().st_mtime}
         info["read_only"] = info["base"] or info["legacy"]
         try:
@@ -301,7 +311,7 @@ class TemplateStore:
 
     def _check_writable(self, name: str) -> Path:
         p = self.path(name)
-        if self.is_base(name):
+        if p.parent == self.base_dir:
             raise TemplateError(f"{name!r} is a base template and cannot be changed; copy it instead", 403)
         if p.parent == self.legacy_dir:
             raise TemplateError(f"{name!r} is in the old '{LEGACY_DIR}' folder; copy it to edit it", 403)

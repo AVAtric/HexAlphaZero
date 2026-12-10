@@ -7,8 +7,10 @@ import pytest
 pytest.importorskip("fastapi")
 
 from hexzero.config import load_config  # noqa: E402
-from hexzero.gui.services import (Analyzer, JobManager, ServiceError, Workspace, fit_elo,  # noqa: E402
-                                  opening_statistics)
+from hexzero.gui.analysis import Analyzer  # noqa: E402
+from hexzero.gui.common import ServiceError  # noqa: E402
+from hexzero.gui.jobs import JobManager, fit_elo  # noqa: E402
+from hexzero.gui.workspace import Workspace, opening_statistics  # noqa: E402
 from hexzero.pipeline import STOP_FILE, AlphaZeroPipeline  # noqa: E402
 
 TINY = ["tensorboard=false", "game.board_size=4", "model.channels=8", "model.blocks=1",
@@ -126,13 +128,15 @@ def test_http_api(project):
 
     c = TestClient(create_app(project))
     assert c.get("/").status_code == 200
-    assert c.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert c.get("/static/js/main.js").headers["cache-control"] == "no-cache"
     assert c.get("/api/runs").json()[0]["name"] == "tiny"
     r = c.post("/api/analyse", json={"player": "runs/tiny/checkpoints/best.pt", "size": 4, "moves": [], "simulations": 10})
     assert r.status_code == 200 and 0 <= r.json()["best"] < 16
     assert c.post("/api/analyse", json={"player": "runs/tiny/checkpoints/best.pt", "size": 4, "moves": [0, 0]}).status_code == 400
     assert c.get("/api/games/file", params={"path": "../x.json"}).status_code == 403
-    assert c.post("/api/train/start", json={"run_name": "tiny", "config": "templates/tiny.toml"}).status_code == 409
+    assert c.post("/api/train/start", json={"run_name": "tiny", "template": "tiny"}).status_code == 409
+    assert c.post("/api/train/start", json={"run_name": "x", "config": "templates/tiny.toml"}).status_code == 422
+    assert c.post("/api/train/start", json={"run_name": "x", "template": "missing"}).status_code == 404
     saved = c.post("/api/games/save", json={"size": 4, "moves": [0, 1], "players": ["a", "b"]}).json()
     assert c.get("/api/games/file", params={"path": saved["path"]}).json()["games"][0]["moves"] == [0, 1]
     assert c.get("/api/unknown").status_code == 404
@@ -177,7 +181,7 @@ def test_log_shows_only_errors_of_the_last_launch(tmp_path):
 
 
 def test_start_validates_and_resume_uses_the_runs_own_config(tmp_path):
-    from hexzero.gui.services import TrainingManager
+    from hexzero.gui.training import TrainingManager
     ws = Workspace(tmp_path)
     tm = TrainingManager(ws)
     with pytest.raises(ServiceError, match="invalid configuration"):
@@ -196,7 +200,7 @@ def test_pipeline_refuses_resume_with_a_different_network(tmp_path):
 
 def test_kill_ends_a_training_run_with_all_its_workers(tmp_path):
     psutil = pytest.importorskip("psutil")
-    from hexzero.gui.services import TrainingManager
+    from hexzero.gui.training import TrainingManager
     ws = Workspace(tmp_path)
     tm = TrainingManager(ws)
     slow = [*TINY, "selfplay.num_workers=2", "selfplay.games_per_iteration=400", "train.iterations=50"]
@@ -240,7 +244,7 @@ def test_elo_interval_is_informative_for_perfect_scores():
 
 
 def test_analysis_device_can_be_changed(project):
-    from hexzero.gui.services import available_devices
+    from hexzero.gui.common import available_devices
     an = Analyzer(Workspace(project))
     assert an.device == "cpu"
     for dev in available_devices():
@@ -254,7 +258,8 @@ def test_analysis_device_can_be_changed(project):
 
 
 def test_switch_device_of_a_running_run(tmp_path):
-    from hexzero.gui.services import TrainingManager, available_devices
+    from hexzero.gui.common import available_devices
+    from hexzero.gui.training import TrainingManager
     ws = Workspace(tmp_path)
     tm = TrainingManager(ws)
     with pytest.raises(ServiceError):

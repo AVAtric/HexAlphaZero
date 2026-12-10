@@ -1,6 +1,5 @@
 /* SVG Hex board. Player 1 (X, red) connects left-right, player -1 (O, blue) top-bottom.
    Cell index = row * size + col; neighbours as in hexzero/game.py. */
-"use strict";
 
 const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -212,5 +211,4 @@ class HexBoard {
   setCoords(show) { this.opts.coords = show; this.render(this.state); }
 }
 
-window.HexBoard = HexBoard;
-window.hexUtil = { moveName, boardFromMoves, winningChain, heatColour, divergingColour, COLS };
+export { HexBoard, svgEl, moveName, boardFromMoves, winningChain, heatColour, divergingColour, COLS };

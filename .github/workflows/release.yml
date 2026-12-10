@@ -1,0 +1,129 @@
+name: release
+
+# Builds the desktop application for every supported system and publishes it as a GitHub release.
+# Runs when a version tag (v1.2.3) is pushed; "Run workflow" builds the executables without releasing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64,   os: macos-latest,     torch_index: "" }
+          - { name: windows-x64,   os: windows-latest,   torch_index: "https://download.pytorch.org/whl/cpu" }
+          - { name: windows-arm64, os: windows-11-arm,   torch_index: "https://download.pytorch.org/whl/cpu" }
+          - { name: linux-x64,     os: ubuntu-22.04,     torch_index: "https://download.pytorch.org/whl/cpu" }
+          - { name: linux-arm64,   os: ubuntu-22.04-arm, torch_index: "https://download.pytorch.org/whl/cpu" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -n "${{ matrix.torch_index }}" ]; then
+            python -m pip install torch==2.15.0 --index-url "${{ matrix.torch_index }}"
+          else
+            python -m pip install torch==2.15.0
+          fi
+          python -m pip install -r packaging/requirements-build.txt
+      - name: Version
+        id: version
+        run: echo "version=$(python -c 'import hexzero; print(hexzero.__version__)')" >> "$GITHUB_OUTPUT"
+      - name: Check that the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "${GITHUB_REF_NAME}" = "v${{ steps.version.outputs.version }}"
+      - name: Build the executable
+        run: python -m PyInstaller packaging/hexalphazero.spec --noconfirm
+      - name: Smoke test the executable
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   APP="$PWD/dist/HexAlphaZero.app/Contents/MacOS/HexAlphaZero" ;;
+            Windows) APP="$PWD/dist/HexAlphaZero/hexalphazero-cli.exe" ;;
+            *)       APP="$PWD/dist/HexAlphaZero/HexAlphaZero" ;;
+          esac
+          mkdir smoke && cd smoke
+          "$APP" --version
+          "$APP" templates
+          "$APP" train --template smoke --set train.iterations=1 --set selfplay.num_workers=2
+          test -f runs/smoke/checkpoints/best.pt
+          HEXALPHAZERO_HOME="$PWD/home" "$APP" gui --no-browser --port 8790 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8790/api/info && break; sleep 2; done
+          curl -sf http://127.0.0.1:8790/api/templates > /dev/null
+          curl -sf http://127.0.0.1:8790/static/js/main.js > /dev/null
+          test -f home/pretrained/hex7_iter25.pt
+          kill %1 || true
+      - name: Package
+        id: package
+        run: |
+          NAME="HexAlphaZero-${{ steps.version.outputs.version }}-${{ matrix.name }}"
+          cp LICENSE.md dist/
+          cd dist
+          case "$RUNNER_OS" in
+            macOS)   ditto -c -k --keepParent HexAlphaZero.app "$NAME.zip" ;;
+            Windows) 7z a -tzip -mx=7 "$NAME.zip" HexAlphaZero LICENSE.md > /dev/null ;;
+            *)       tar -czf "$NAME.tar.gz" HexAlphaZero LICENSE.md ;;
+          esac
+          ls -la
+          echo "file=dist/$(ls "$NAME".* | head -1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          compression-level: 0
+
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip wheel . --no-deps -w dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel
+          path: dist/*.whl
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, wheel]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Release notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '$0 ~ "^## " {p = ($2 == v)} p && $0 !~ "^## " {print}' CHANGELOG.md > notes.md
+          test -s notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la assets
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
+              --title "HexAlphaZero ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          fi

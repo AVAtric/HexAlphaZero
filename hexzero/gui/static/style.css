@@ -236,3 +236,8 @@ legend { color: var(--text); font-weight: 600; padding: 0 6px; font-size: 13px; 
 .bar-split div { height: 100%; }
 .legend-row { display: flex; gap: 14px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
 .legend-row i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* live connection indicator */
+.live { font-size: 11px; display: flex; align-items: center; gap: 6px; color: var(--muted); margin-bottom: 4px; }
+.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn, #f5a524); }
+.live.on::before { background: var(--good); }

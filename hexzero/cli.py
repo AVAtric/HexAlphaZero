@@ -1,48 +1,55 @@
-"""Command line interface.
+"""Command line interface. Without a command HexAlphaZero opens its graphical interface.
 
 Examples::
 
-    python -m hexzero train --template hex7
-    python -m hexzero train --set run_name=hex7 --resume
-    python -m hexzero train --template smoke --set train.iterations=3
-    python -m hexzero train --config my_settings.toml
-    python -m hexzero templates
-    python -m hexzero insights
-    python -m hexzero play  runs/hex7/checkpoints/best.pt --human first
-    python -m hexzero arena runs/hex7/checkpoints/best.pt rollout --games 40
-    python -m hexzero plot  runs/hex7
+    hexalphazero                                   # the GUI (same as: python -m hexzero / python main.py)
+    hexalphazero gui --browser                     # the GUI in the web browser instead of its own window
+    hexalphazero train --template hex7
+    hexalphazero train --set run_name=hex7 --resume
+    hexalphazero train --template smoke --set train.iterations=3
+    hexalphazero train --config my_settings.toml
+    hexalphazero templates
+    hexalphazero insights
+    hexalphazero play  runs/hex7/checkpoints/best.pt --human first
+    hexalphazero arena runs/hex7/checkpoints/best.pt rollout --games 40
+    hexalphazero plot  runs/hex7
+
+From a source checkout, ``python -m hexzero <command>`` and ``python main.py <command>`` are the same.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import sys
 from pathlib import Path
+
+from . import __version__
+from .runtime import BUNDLED_PRETRAINED_DIR, default_root, ensure_streams
+
+COMMANDS = ("gui", "train", "play", "arena", "templates", "insights", "plot")
 
 
 def _cmd_train(args: argparse.Namespace) -> None:
     from .config import load_config
     from .pipeline import AlphaZeroPipeline
-
     from .templates import LEGACY_DIR, TEMPLATES_DIR, TemplateError, TemplateStore
 
-    config = args.config
-    template = None
+    config, template = args.config, None
     if args.template:
         if config is not None:
             sys.exit("error: use either --template or --config")
+        store = TemplateStore(Path("."))
         try:
-            config = TemplateStore(Path(".")).path(args.template)
+            config, template = store.path(args.template), args.template
         except TemplateError as exc:
-            sys.exit(f"error: {exc}. Available: {', '.join(t['name'] for t in TemplateStore(Path('.')).list())}")
-    if config is not None and not Path(config).exists() and Path(config).parent.name == LEGACY_DIR:
-        moved = Path(TEMPLATES_DIR) / Path(config).name
-        if moved.exists():  # the folder was renamed in 0.3
-            print(f"note: '{LEGACY_DIR}/' is now '{TEMPLATES_DIR}/': using {moved} (or use --template {moved.stem})",
-                  file=sys.stderr)
-            config = moved
-    if config is not None and Path(config).suffix == ".toml" and Path(config).parent.name in (TEMPLATES_DIR, LEGACY_DIR):
-        template = Path(config).stem
+            sys.exit(f"error: {exc}. Available: {', '.join(t['name'] for t in store.list())}")
+    elif config is not None and not Path(config).exists() and Path(config).parent.name in (LEGACY_DIR, TEMPLATES_DIR):
+        try:  # old paths such as configs/hex7.toml (the folder was renamed in 0.3, base templates moved in 0.4)
+            config, template = TemplateStore(Path(".")).path(Path(config).stem), Path(config).stem
+            print(f"note: using template '{template}' (use --template {template})", file=sys.stderr)
+        except TemplateError:
+            pass
     if args.resume and config is None:
         # continue with the run's own stored settings (run_name / runs_dir may come from --set)
         stored = load_config(None, args.set).run_dir / "config.json"
@@ -194,19 +201,34 @@ def _cmd_plot(args: argparse.Namespace) -> None:
 
 def _cmd_gui(args: argparse.Namespace) -> None:
     try:
-        from .gui.server import serve
+        from .gui.app import run_gui
     except ImportError as exc:
         sys.exit(f"error: the GUI needs extra packages ({exc.name}). Install them with:\n"
-                 f"  pip install -r requirements.txt")
-    serve(args.root, args.host, args.port, not args.no_browser)
+                 f"  python -m pip install -r requirements.txt")
+    mode = "server" if args.no_browser else ("browser" if args.browser else "window")
+    run_gui(args.root or default_root(), args.host, args.port, mode)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hexzero", description="AlphaZero for the game of Hex")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(
+        prog="hexalphazero", description="HexAlphaZero: AlphaZero reinforcement learning for the board game Hex. "
+        "Without a command the graphical interface opens.")
+    parser.add_argument("--version", action="version", version=f"HexAlphaZero {__version__}")
+    sub = parser.add_subparsers(dest="command", metavar="command")
+
+    p = sub.add_parser("gui", help="open the graphical interface (default)")
+    p.add_argument("--root", type=Path, default=None,
+                   help="project folder with runs/ and templates/ (default: the current folder if it is a "
+                        "project, else ~/HexAlphaZero; or $HEXALPHAZERO_HOME)")
+    p.add_argument("--browser", action="store_true", help="open the GUI in the web browser instead of its own window")
+    p.add_argument("--no-browser", action="store_true", help="only start the server (e.g. on a remote machine)")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="interface to bind (0.0.0.0 makes the GUI reachable from other machines)")
+    p.add_argument("--port", type=int, default=8765, help="port (another free port is used if it is taken)")
+    p.set_defaults(func=_cmd_gui)
 
     p = sub.add_parser("train", help="run the AlphaZero training loop")
-    p.add_argument("--template", default=None, help="name of a template in templates/ (e.g. hex7)")
+    p.add_argument("--template", default=None, help="name of a template (e.g. hex7; see the templates command)")
     p.add_argument("--config", type=Path, default=None, help="TOML config file (any path)")
     p.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
                    help="override a config value (repeatable)")
@@ -241,29 +263,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", default="auto")
     p.set_defaults(func=_cmd_arena)
 
-    p = sub.add_parser("gui", help="start the web GUI (training control, play, review, analysis)")
-    p.add_argument("--host", default="127.0.0.1",
-                   help="interface to bind (0.0.0.0 makes the GUI reachable from other machines)")
-    p.add_argument("--port", type=int, default=8765)
-    p.add_argument("--no-browser", action="store_true", help="do not open a browser window")
-    p.add_argument("--root", type=Path, default=Path("."), help="project directory (contains runs/, templates/)")
-    p.set_defaults(func=_cmd_gui)
-
-    p = sub.add_parser("plot", help="plot metrics.jsonl of a run to metrics.png")
+    p = sub.add_parser("plot", help="plot metrics.jsonl of a run to metrics.png (needs matplotlib)")
     p.add_argument("run_dir", type=Path)
     p.set_defaults(func=_cmd_plot)
     return parser
 
 
+def normalize_argv(argv: list[str]) -> list[str]:
+    """No command means the GUI: ``hexalphazero`` and ``hexalphazero --port 9000`` open it."""
+    argv = [a for a in argv if not a.startswith("-psn_")]  # process serial number macOS may pass to apps
+    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
+        return ["gui", *argv]
+    return argv
+
+
 def main(argv: list[str] | None = None) -> None:
-    args = build_parser().parse_args(argv)
+    multiprocessing.freeze_support()  # executables: self-play worker processes re-enter here
+    ensure_streams()
+    args = build_parser().parse_args(normalize_argv(sys.argv[1:] if argv is None else list(argv)))
     for name in ("checkpoint", "a", "b"):
         value = getattr(args, name, None)
+        bundled = BUNDLED_PRETRAINED_DIR / Path(str(value)).name
+        if value is not None and not Path(value).is_file() and Path(value).parent.name == "pretrained" \
+                and bundled.is_file():  # pretrained/hex7_iter25.pt works before the GUI copied it
+            setattr(args, name, bundled)
+            value = bundled
         if value is not None and str(value) not in ("rollout", "random") and not Path(value).is_file():
             sys.exit(f"error: checkpoint not found: {value}\n"
-                     f"Train first, e.g.  python -m hexzero train --template hex7")
+                     f"Train first, e.g.  hexalphazero train --template hex7")
     args.func(args)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main()

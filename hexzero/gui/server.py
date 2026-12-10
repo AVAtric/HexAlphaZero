@@ -1,25 +1,36 @@
-"""FastAPI application serving the HexAlphaZero GUI (REST API + static single-page frontend)."""
+"""FastAPI application of the HexAlphaZero GUI: REST API, WebSocket live updates and the frontend.
+
+The window, browser and server modes that host this application are in :mod:`hexzero.gui.app`.
+"""
 from __future__ import annotations
 
-import threading
-import webbrowser
+import json
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import __version__
-from .services import (Analyzer, JobManager, ServiceError, TemplateService, TrainingManager, Workspace,
-                       available_devices, opening_statistics)
+from .analysis import Analyzer
+from .common import ServiceError, available_devices
+from .jobs import JobManager
+from .live import LiveHub
+from ..learning import LEARNING_DIR
+from ..templates import TEMPLATES_DIR
+from .template_service import TemplateService
+from .training import TrainingManager
+from .workspace import Workspace, opening_statistics
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 
 class TrainRequest(BaseModel):
-    config: str | None = None
+    model_config = ConfigDict(extra="forbid")  # an outdated page must fail loudly, not train defaults
+    template: str | None = None          # template name (see /api/templates)
     run_name: str
     resume: bool = False
     overrides: list[str] = Field(default_factory=list)
@@ -120,6 +131,26 @@ def create_app(root: Path) -> FastAPI:
     jobs = JobManager(ws, analyzer)
     templates = TemplateService(ws)
     app = FastAPI(title="HexAlphaZero", version=__version__)
+    hub = LiveHub(ws.root, ws.runs_dir, ws.root / TEMPLATES_DIR, ws.root / LEARNING_DIR,
+                  lambda: json.dumps([(j["id"], j["state"], j["progress"], j["message"]) for j in jobs.list()],
+                                     default=str))
+    app.state.hub = hub
+
+    @app.middleware("http")
+    async def _no_stale_frontend(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):  # ES modules must not mix versions after an update
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.websocket("/ws")
+    async def live(socket: WebSocket):
+        # Only pages served by this server may connect (a foreign web page could otherwise listen in).
+        origin = socket.headers.get("origin")
+        if origin and urlsplit(origin).netloc != socket.headers.get("host"):
+            await socket.close(code=1008)
+            return
+        await hub.handle(socket)
 
     @app.exception_handler(ServiceError)
     async def _service_error(_: Request, exc: ServiceError):
@@ -215,7 +246,7 @@ def create_app(root: Path) -> FastAPI:
     # ------------------------------------------------------------ training
     @app.post("/api/train/start")
     def train_start(req: TrainRequest):
-        return training.start(req.config, req.run_name.strip(), req.resume, req.overrides)
+        return training.start(req.template, req.run_name.strip(), req.resume, req.overrides)
 
     @app.post("/api/train/{name}/stop")
     def train_stop(name: str, req: StopRequest):
@@ -295,14 +326,3 @@ def create_app(root: Path) -> FastAPI:
         return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
-
-
-def serve(root: Path, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
-    import uvicorn
-
-    app = create_app(root)
-    url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}/"
-    print(f"HexAlphaZero GUI running at {url}  (Ctrl+C to quit)")
-    if open_browser:
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host=host, port=port, log_level="warning")

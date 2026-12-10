@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import math
 import os
-from typing import Any
 
 from .config import Config, config_from_dict, validate
 from .learning import (COMPETENCE, PRIOR, REF_COST, _resolved, avg_sims, changes_for, eval_units, linear_time,
