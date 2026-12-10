@@ -13,7 +13,8 @@ HexAlphaZero is now a desktop application: download it for your system, start it
 - **The GUI is the default.** Starting the application without arguments, `python main.py` or `python -m hexzero` opens the GUI. Every command line command works as before: `hexalphazero train --template hex7`, `hexalphazero play ...` and so on.
 - **Live updates over a WebSocket.** The pages no longer poll the server every few seconds: the server watches runs, logs, jobs and templates and tells the open pages what changed, so training progress, logs and match results appear as they happen. If the connection drops, the pages fall back to polling and reconnect on their own. A foreign web page cannot connect to it.
 
-- **Licensing ready for commercial use.** Every dependency and every component in the executables is under a permissive license (MIT, BSD, Apache 2.0, PSF). No web engine is shipped; GNU readline (GPL) and Qt (LGPL) are excluded, and the release build fails if a copyleft or noncommercial component gets in (`packaging/licenses.py`). Each application contains `THIRD-PARTY-NOTICES.txt`. Contributions are accepted under terms that keep commercial licensing possible (`CONTRIBUTING.md`).
+- **New license: AGPL-3.0 or commercial (dual licensing).** Everyone may use and modify HexAlphaZero for free; whoever distributes it or a modified version, or offers a modified version over a network, must publish the complete source under the AGPL-3.0. Selling or distributing it without publishing the source requires a commercial license from the copyright holder. See `LICENSING.md`. Versions up to 0.3.0 stay under the PolyForm Noncommercial License 1.0.0. The GUI links to its source code, as the AGPL requires for network use.
+- **Components safe for commercial licensing.** Every dependency and every component in the executables is under a permissive license (MIT, BSD, Apache 2.0, PSF). No web engine is shipped; GNU readline (GPL) and Qt (LGPL) are excluded, and the release build fails if a copyleft or noncommercial component gets in (`packaging/licenses.py`). Each application contains `THIRD-PARTY-NOTICES.txt`. Contributions are accepted under terms that keep commercial licensing possible (`CONTRIBUTING.md`).
 
 ### Changed
 
@@ -23,7 +24,9 @@ HexAlphaZero is now a desktop application: download it for your system, start it
 - The training API takes a template name (`"template": "hex7"`) instead of a file path, and rejects unknown fields.
 - Python 3.12 or newer is required (NumPy 2.5 no longer supports 3.11).
 - `hex_engine.py` (the course reference engine, whose copyright is not ours) was removed; the tests check the game engine against an independent search instead, and `AlphaZeroAgent.as_engine_machine()` still serves engines with the same interface.
-- Unused images removed; the README shows the training loop as a diagram.
+- Unused images removed; the README shows the training loop as a diagram and a recording of games against the agent.
+- The window profile of the Chromium app mode is kept in the user cache folder, not in the project; a missing pywebview is reported with the command that installs it.
+- The macOS builds use the `macos-15` runner label (jobs with `macos-latest` waited for a runner indefinitely).
 
 ### Internal
 

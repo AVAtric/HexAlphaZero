@@ -26,6 +26,9 @@ from .training import TrainingManager
 from .workspace import Workspace, opening_statistics
 
 STATIC_DIR = Path(__file__).parent / "static"
+# AGPL-3.0 section 13: users of the GUI over a network are offered the source code. A modified version
+# that is offered over a network must point this to its own source code.
+SOURCE_URL = "https://github.com/AVAtric/HexAlphaZero"
 
 
 class TrainRequest(BaseModel):
@@ -161,6 +164,7 @@ def create_app(root: Path) -> FastAPI:
     def info():
         import torch
         return {"version": __version__, "root": str(ws.root), "torch": torch.__version__,
+                "source": SOURCE_URL, "license": "AGPL-3.0-only or commercial license (see LICENSING.md)",
                 "cuda": torch.cuda.is_available(),
                 "mps": bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()),
                 "devices": available_devices(), "analysis_device": analyzer.device}

@@ -23,7 +23,7 @@ datas = [(str(PKG / "gui" / "static"), "hexzero/gui/static"),
          (str(ROOT / "build" / "THIRD-PARTY-NOTICES.txt"), "."),
          (str(PKG / "base_templates"), "hexzero/base_templates"),
          (str(PKG / "pretrained"), "hexzero/pretrained"),
-         (str(ROOT / "LICENSE.md"), ".")]
+         (str(ROOT / "LICENSE"), "."), (str(ROOT / "LICENSING.md"), ".")]
 hidden = (collect_submodules("uvicorn") + collect_submodules("hexzero") + collect_submodules("websockets")
           + ["webview"])
 # Never bundled: unused heavy packages, and everything under a copyleft license (GNU readline from the
@@ -55,4 +55,4 @@ if sys.platform == "darwin":
                  version=__version__,
                  info_plist={"CFBundleShortVersionString": __version__, "CFBundleVersion": __version__,
                              "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "12.0",
-                             "NSHumanReadableCopyright": "PolyForm Noncommercial License 1.0.0"})
+                             "NSHumanReadableCopyright": "Copyright (c) 2026 AVAtric. AGPL-3.0 or commercial license."})

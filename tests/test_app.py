@@ -91,7 +91,8 @@ def test_window_falls_back_to_an_installed_chromium_browser(tmp_path, monkeypatc
     monkeypatch.setattr(app.time, "monotonic", lambda: clock[0])
     assert app.open_app_mode("http://localhost:1/", tmp_path) is True
     assert calls[0][0] == "/usr/bin/chromium" and "--app=http://localhost:1/" in calls[0]
-    assert f"--user-data-dir={tmp_path / '.window-profile'}" in calls[0]
+    assert f"--user-data-dir={app.cache_dir() / 'window-profile'}" in calls[0]
+    assert tmp_path not in (app.cache_dir() / "window-profile").parents  # never inside the project
 
 
 def test_license_policy():
@@ -99,7 +100,7 @@ def test_license_policy():
     import licenses
 
     for refused in ("LGPL-3.0-only", "GPL-2.0-or-later", "GNU General Public License v3 (GPLv3)", "AGPL-3.0",
-                    "PolyForm-Noncommercial-1.0.0", "CC-BY-NC-4.0"):
+                    "PolyForm-Noncommercial-1.0.0", "CC-BY-NC-4.0", "AGPL-3.0-only"):
         assert licenses.REFUSED.search(refused), refused
     for allowed in ("MIT", "BSD-3-Clause", "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSL-1.0 AND Zlib",
                     "PSF-2.0", "ISC", "Apache Software License; MIT License"):

@@ -11,7 +11,7 @@ alone, and the network is trained to predict those moves and the game results. A
 you train, watch, play against and analyse the agent; every feature is also available on the command line.
 
 [![Python 3.12-3.14](https://img.shields.io/badge/python-3.12--3.14-blue)](#installation-from-source)
-[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
+[![License: AGPL-3.0 or commercial](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20commercial-blue)](LICENSING.md)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#download)
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/AVAtric/HexAlphaZero)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
@@ -20,6 +20,11 @@ you train, watch, play against and analyse the agent; every feature is also avai
   [GUI](#the-gui) - [Templates](#templates) - [How the software learns](#how-the-software-learns) -
   [Command line](#command-line) -
   [How it works](#how-it-works) - [Troubleshooting](#troubleshooting) - [License](#license)
+
+<p align="center">
+  <img src="img/play.gif" alt="Games against the pretrained 7x7 network in the Play page of HexAlphaZero" width="640">
+  <br><em>Playing against the pretrained 7x7 network.</em>
+</p>
 
 ## Features
 
@@ -490,14 +495,16 @@ Restart the GUI afterwards. Training runs and checkpoints are kept.
 
 ## License
 
-HexAlphaZero is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
-You may use, study, modify and share it for any **noncommercial** purpose: personal use,
-research, education, hobby projects, and use by charities, schools, universities and public
-institutions. **Commercial use, including selling the software or a product built on it, is not
-permitted.** For commercial licensing, contact the copyright holder.
+HexAlphaZero is dual-licensed (details in [LICENSING.md](LICENSING.md)):
 
-A noncommercial license is "source available" rather than "open source" in the OSI sense,
-since open-source licenses must also allow commercial use.
+- **[GNU AGPL-3.0](LICENSE), free:** everyone may use, study and modify it. Whoever distributes it or a
+  modified version, or lets others use a modified version over a network, must publish the complete
+  source code under the AGPL-3.0 as well.
+- **Commercial license, paid:** to sell, distribute or host HexAlphaZero or a product built on it
+  without publishing the source code under the AGPL-3.0, buy a commercial license from the copyright
+  holder (contact through [github.com/AVAtric](https://github.com/AVAtric)).
+
+Versions up to 0.3.0 were released under the PolyForm Noncommercial License 1.0.0.
 
 ### Third-party components
 
@@ -512,7 +519,7 @@ executables, is GPL-2.0 with an exception that explicitly allows any license for
 builds.
 
 Every application contains `THIRD-PARTY-NOTICES.txt` with the license texts of all bundled
-components. The release build refuses copyleft (GPL, LGPL, AGPL) and noncommercial licenses, and
+components (on Windows including Microsoft's WebView2 SDK files, BSD-style license). The release build refuses copyleft (GPL, LGPL, AGPL) and noncommercial licenses, and
 native libraries such as GNU readline or Qt: see [`packaging/licenses.py`](packaging/licenses.py).
 Optional tools that are not part of the applications (matplotlib, pytest, httpx2, tensorboard) are
 also permissively licensed.

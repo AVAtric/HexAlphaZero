@@ -12,3 +12,4 @@ build/
 dist/
 learning/
 pretrained/
+img/*.mov

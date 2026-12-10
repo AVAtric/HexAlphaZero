@@ -1,0 +1,45 @@
+# Licensing
+
+Copyright (c) 2026 AVAtric (https://github.com/AVAtric/HexAlphaZero)
+
+HexAlphaZero is dual-licensed. You can use it under either of these licenses:
+
+## 1. GNU Affero General Public License 3.0 (free)
+
+The full text is in [LICENSE](LICENSE). In short:
+
+- Everyone may use, study and modify HexAlphaZero for any purpose, free of charge.
+- Whoever **distributes** HexAlphaZero or a modified version of it (as source code or as an
+  application), or **lets others use a modified version over a network** (for example a hosted GUI),
+  must publish the complete corresponding source code, including their changes, under the AGPL-3.0,
+  and keep the copyright and license notices.
+- Software that includes or is built on HexAlphaZero and is distributed is covered by the AGPL-3.0 as a
+  whole, so its complete source code must be published under the AGPL-3.0 as well.
+- There is no warranty.
+
+Private use and changes that you only use yourself carry no obligations.
+
+## 2. Commercial license (paid)
+
+If you want to sell, distribute or host HexAlphaZero or a product that contains or is built on it
+**without** publishing your source code under the AGPL-3.0, for example as part of a closed-source
+product, you need a commercial license from the copyright holder. It replaces the obligations of the
+AGPL-3.0 with terms agreed individually.
+
+For a commercial license, contact AVAtric through https://github.com/AVAtric.
+
+## Earlier versions
+
+Versions 0.1.0 to 0.3.0 were released under the PolyForm Noncommercial License 1.0.0 and remain
+available under that license. Version 0.4.0 and later are licensed as described above.
+
+## Third-party components
+
+HexAlphaZero only uses components under permissive licenses (MIT, BSD, Apache 2.0, PSF, ISC, Zlib),
+which are compatible with both the AGPL-3.0 and commercial licensing. See the README section
+"Third-party components" and the `THIRD-PARTY-NOTICES.txt` file in every application.
+
+## Contributions
+
+Contributions are accepted under the terms in [CONTRIBUTING.md](CONTRIBUTING.md), which allow them to be
+offered under both licenses.

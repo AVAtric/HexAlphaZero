@@ -10,7 +10,8 @@ import "./views/analysis.js";
 
 window.addEventListener("hashchange", route);
 api.get("/api/info").then(i => {
-  $("sysinfo").innerHTML = `v${esc(i.version)} - torch ${esc(i.torch)}<br>${i.cuda ? "CUDA GPU" : i.mps ? "Apple GPU (MPS)" : "CPU only"}`;
+  $("sysinfo").innerHTML = `v${esc(i.version)} - torch ${esc(i.torch)}<br>${i.cuda ? "CUDA GPU" : i.mps ? "Apple GPU (MPS)" : "CPU only"}`
+    + `<br><a href="${esc(i.source)}" target="_blank" rel="noopener" title="${esc(i.license)}">Source code</a> - AGPL-3.0`;
   store.devices = i.devices || ["cpu"];
   // devices this machine does not have cannot be chosen anywhere
   document.querySelectorAll("#sys-device option, select.device-select option").forEach(o => {

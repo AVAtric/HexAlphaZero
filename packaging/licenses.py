@@ -1,9 +1,9 @@
 """License policy and third-party notices of the HexAlphaZero executables.
 
-HexAlphaZero is licensed under the PolyForm Noncommercial License by its copyright holder, who can
-also license it commercially. That is only possible if nothing it ships requires otherwise, so the
+HexAlphaZero is dual-licensed by its copyright holder: AGPL-3.0, or a commercial license (see
+LICENSING.md). Commercial licenses are only possible if no component imposes its own terms, so the
 executables may only contain components under permissive licenses (MIT, BSD, Apache, PSF, ISC,
-Zlib, ...). Copyleft (GPL, LGPL, AGPL, ...) and noncommercial licenses are refused.
+Zlib, ...). Copyleft (GPL, LGPL, AGPL, ...) and noncommercial licenses are refused for components.
 
     python packaging/licenses.py notices              # writes build/THIRD-PARTY-NOTICES.txt; fails on a refused license
     python packaging/licenses.py check-dist dist      # fails if a refused native library was bundled
@@ -82,10 +82,13 @@ def notices() -> int:
         if REFUSED.search(lic):
             refused.append(f"{d.metadata['Name']} {d.version}: {lic}")
     header = ("HexAlphaZero bundles the following third-party components. Each is used under its own\n"
-              "license, reproduced below. HexAlphaZero itself is licensed under LICENSE.md.\n\n")
+              "license, reproduced below. HexAlphaZero itself: see LICENSE and LICENSING.md.\n\n")
     summary = "".join(f"  {d.metadata['Name']} {d.version}  ({license_of(d)})\n" for d in dists)
     parts.append(header + f"  Python {sys.version.split()[0]}  (PSF-2.0)\n" + summary)
     parts.append(f"{'=' * 78}\nPython {sys.version.split()[0]}\n{'=' * 78}\n{python_license()}")
+    for extra in sorted((ROOT / "packaging" / "notices").glob("*.txt")):  # files bundled by packages
+        parts.append(f"{'=' * 78}\n{extra.stem} (shipped with pywebview on Windows)\n{'=' * 78}\n"
+                     f"{extra.read_text(encoding='utf-8')}")
     for d in dists:
         body = "\n\n".join(f"--- {name}\n{text}" for name, text in license_texts(d)) or f"License: {license_of(d)}"
         parts.append(f"{'=' * 78}\n{d.metadata['Name']} {d.version} ({license_of(d)})\n{'=' * 78}\n{body}")

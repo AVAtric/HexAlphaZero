@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-arm64,   os: macos-latest,     torch_index: "" }
+          - { name: macos-arm64,   os: macos-15,         torch_index: "" }
           - { name: windows-x64,   os: windows-latest,   torch_index: "https://download.pytorch.org/whl/cpu" }
           - { name: windows-arm64, os: windows-11-arm,   torch_index: "https://download.pytorch.org/whl/cpu" }
           - { name: linux-x64,     os: ubuntu-22.04,     torch_index: "https://download.pytorch.org/whl/cpu" }
@@ -74,13 +74,13 @@ jobs:
         id: package
         run: |
           NAME="HexAlphaZero-${{ steps.version.outputs.version }}-${{ matrix.name }}"
-          cp LICENSE.md build/THIRD-PARTY-NOTICES.txt dist/
+          cp LICENSE LICENSING.md build/THIRD-PARTY-NOTICES.txt dist/
           cd dist
           case "$RUNNER_OS" in
-            macOS)   mkdir pkg && mv HexAlphaZero.app LICENSE.md THIRD-PARTY-NOTICES.txt pkg/
+            macOS)   mkdir pkg && mv HexAlphaZero.app LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt pkg/
                      ditto -c -k pkg "$NAME.zip" ;;
-            Windows) 7z a -tzip -mx=7 "$NAME.zip" HexAlphaZero LICENSE.md THIRD-PARTY-NOTICES.txt > /dev/null ;;
-            *)       tar -czf "$NAME.tar.gz" HexAlphaZero LICENSE.md THIRD-PARTY-NOTICES.txt ;;
+            Windows) 7z a -tzip -mx=7 "$NAME.zip" HexAlphaZero LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt > /dev/null ;;
+            *)       tar -czf "$NAME.tar.gz" HexAlphaZero LICENSE LICENSING.md THIRD-PARTY-NOTICES.txt ;;
           esac
           ls -la
           echo "file=dist/$(ls "$NAME".* | head -1)" >> "$GITHUB_OUTPUT"

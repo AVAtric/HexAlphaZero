@@ -8,8 +8,8 @@ version = "0.4.0"
 description = "HexAlphaZero: AlphaZero reinforcement learning for the board game Hex"
 requires-python = ">=3.12"
 readme = "README.md"
-license = "PolyForm-Noncommercial-1.0.0"
-license-files = ["LICENSE.md"]
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "LICENSING.md"]
 dependencies = ["torch>=2.15", "numpy>=2.5"]
 
 [project.optional-dependencies]

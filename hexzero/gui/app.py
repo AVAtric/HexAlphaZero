@@ -88,11 +88,26 @@ class Server:
 
 def open_system_webview(url: str) -> None:
     """A window with the system's web engine (blocks until it is closed)."""
-    import webview
+    try:
+        import webview
+    except ImportError as exc:
+        raise RuntimeError("pywebview is not installed; for the application window run: "
+                           "python -m pip install -r requirements.txt") from exc
 
     webview.create_window(f"{APP_NAME} {__version__}", url, width=WINDOW_SIZE[0], height=WINDOW_SIZE[1],
                           min_size=MIN_SIZE, background_color="#0f1115", text_select=True)
     webview.start(private_mode=False, icon=str(ICON) if ICON.exists() else None)
+
+
+def cache_dir() -> Path:
+    """Per-user cache folder (never inside a project, which may be a git checkout)."""
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Caches"
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / APP_NAME
 
 
 def find_chromium() -> str | None:
@@ -111,7 +126,7 @@ def open_app_mode(url: str, root: Path) -> bool:
     browser = find_chromium()
     if browser is None:
         return False
-    profile = root / ".window-profile"  # own profile: own process, which ends when the window closes
+    profile = cache_dir() / "window-profile"  # own profile: own process, which ends when the window closes
     cmd = [browser, f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
            "--no-default-browser-check", f"--window-size={WINDOW_SIZE[0]},{WINDOW_SIZE[1]}"]
     started = time.monotonic()
