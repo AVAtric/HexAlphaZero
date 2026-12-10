@@ -16,10 +16,11 @@ you train, watch, play against and analyse the agent; every feature is also avai
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
 [![Download 1.0.0](https://img.shields.io/badge/download-1.0.0-brightgreen)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
 
-- **Contents**: [Features](#features) - [Download](#download) - [Your first agent](#your-first-agent) - [Installation from source](#installation-from-source) - [Quick start](#quick-start) -
-  [GUI](#the-gui) - [Templates](#templates) - [How the software learns](#how-the-software-learns) -
-  [Command line](#command-line) -
-  [How it works](#how-it-works) - [Troubleshooting](#troubleshooting) - [License](#license)
+- **Contents**: [Features](#features) - [Download](#download) - [Your first agent](#your-first-agent) -
+  [Installation from source](#installation-from-source) - [Quick start](#quick-start) - [GUI](#the-gui) -
+  [Command line](#command-line) - [Templates](#templates) - [How the software learns](#how-the-software-learns) -
+  [How it works](#how-it-works) - [Troubleshooting](#troubleshooting) - [Updating](#updating) -
+  [Contributing and support](#contributing-and-support) - [License](#license)
 
 <p align="center">
   <img src="img/play.gif" alt="Games against the pretrained 7x7 network in the Play page of HexAlphaZero" width="640">
@@ -261,9 +262,10 @@ python -m pytest                 # about 20 s; all tests should pass
    python -m hexzero train --template smoke
    ```
 
-3. **Create your own agent with the wizard**: on the **Templates** page click **New with wizard**, choose
-   a goal, the board size and how much time the computer may train. The wizard explains every setting,
-   estimates the time on your computer and can start the training directly.
+3. **Create your own agent with the wizard**: on the **Templates** page click **New with wizard** and
+   choose a goal, the board size, how much time the computer may train and the device. The wizard
+   explains every setting, estimates the time on your computer and can start the training directly
+   (see also [Your first agent](#your-first-agent)).
 
    Or train the proven 7x7 template (150 iterations, roughly 1 to 3 hours on an 8-core CPU or Mac):
 
@@ -299,7 +301,7 @@ started from it keep running in their own process and appear again when the GUI 
 |---|---|
 | **Overview** | A getting-started guide (plan your agent, train it, play against it) that shows the next step, all training runs with live status and progress, background jobs, and every network (checkpoint) in the project. |
 | **Templates** | All training templates with the estimated training time on this computer, checks with one-click fixes, and their settings. Create templates with the **wizard** or **from scratch**, copy, edit (form with an explanation for every value, or the TOML file) and delete them. Base templates are read-only; a template used by a running run cannot be deleted. The panel "What the software has learned" lists the findings from past runs with their evidence, the switch for automatic adaptation and the change history with **Revert**. See [Templates](#templates). |
-| **Training** | Start a run from a template: in simple mode only the number of iterations and the device, in expert mode also board size, network size, simulations, games per iteration, workers, device, free `section.key=value` overrides); resume a run with more iterations (it continues with its own stored settings; the form fields override them); monitor it live: phase and how long it has been running, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log (including the error of a failed launch). **Stop after iteration** finishes the current iteration and saves; **Kill** ends the process and all its self-play workers at once (resume continues from the last checkpoint). **Switch device** moves a running run to another device (for example from the Apple GPU `mps` to `cpu`): it finishes the current iteration and resumes on the new device (keep the GUI open until then). A run whose process disappeared (crash, `kill -9`, reboot) is shown as **interrupted**. A summary in plain words says how strong the agent is so far, and **Play against it** opens the game against its best network. |
+| **Training** | Start a run from a template: in simple mode set only the number of iterations and the device, in expert mode also board size, network size, simulations, games per iteration, workers and free `section.key=value` overrides. Resume a run with more iterations (it continues with its own stored settings; the form fields override them); monitor it live: phase and how long it has been running, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log (including the error of a failed launch). **Stop after iteration** finishes the current iteration and saves; **Kill** ends the process and all its self-play workers at once (resume continues from the last checkpoint). **Switch device** moves a running run to another device (for example from the Apple GPU `mps` to `cpu`): it finishes the current iteration and resumes on the new device (keep the GUI open until then). A run whose process disappeared (crash, `kill -9`, reboot) is shown as **interrupted**. A summary in plain words says how strong the agent is so far, and **Play against it** opens the game against its best network. |
 | **Play** | Play X or O against any network, the rollout MCTS or a random player, on any board size from 3x3 to 19x19 (a network plays the size it was trained on; for other sizes the GUI picks a fitting network or the rollout MCTS); human vs human with engine support; or watch two agents play each other. Mode, agents and simulations can be changed in the middle of a game, e.g. to let two agents finish a game you started. Optional analysis overlay: search heatmap, the expected continuation as numbered ghost stones, win-probability bar and graph, top moves with visits, prior and value. Undo, hint and save. In expert mode the **control room** shows how the AI decides (see below). |
 | **Arena** | Simulate matches between any two players (with separate simulation budgets), or a round-robin tournament with Bradley-Terry/Elo ratings. Every opening is played with both colours. |
 | **Game review** | Replay any stored game (your games, matches, tournaments, and the self-play and evaluation games that training stores each iteration) with keyboard control. A network can analyse each position, or the whole game to draw the win-probability graph and list the biggest mistakes. |
@@ -527,6 +529,14 @@ python -m pip install --upgrade -r requirements.txt
 ```
 
 Restart the GUI afterwards. Training runs and checkpoints are kept.
+
+## Contributing and support
+
+- **Questions, problems, ideas:** open a [GitHub issue](https://github.com/AVAtric/HexAlphaZero/issues).
+  For a problem, include your system, the HexAlphaZero version (`--version`, or at the bottom of the
+  sidebar) and the end of the run's `console.log` or the terminal output.
+- **Code contributions** are welcome as pull requests; please read [CONTRIBUTING.md](CONTRIBUTING.md)
+  first (contributions must allow the dual licensing, and the tests must pass).
 
 ## License
 

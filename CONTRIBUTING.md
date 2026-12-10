@@ -18,11 +18,22 @@ any other material) you agree that:
 
 ## Development
 
+Set up Python 3.14 as described in the README ("Installation from source"), then:
+
 ```bash
 python -m pip install -r requirements.txt
-python -m pytest
+python -m pytest                 # all tests must pass
 python main.py                   # the GUI
 ```
 
+A pull request should
+
+- keep to one topic and describe what it changes and why;
+- add or adapt tests for changed behaviour (GitHub Actions runs them on Linux, Windows and macOS);
+- update the README and the topmost section of `CHANGELOG.md` when users notice the change;
+- keep the frontend free of external libraries (plain ES modules in `hexzero/gui/static/js/`).
+
 The release executables are built with `python -m PyInstaller packaging/hexalphazero.spec` after
 `python packaging/licenses.py notices` (see [.github/workflows/release.yml](.github/workflows/release.yml)).
+A release is published by pushing a tag `v<version>` that matches `hexzero/__init__.py`; the README must
+name that version and `CHANGELOG.md` must have a section for it.
