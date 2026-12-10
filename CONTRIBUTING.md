@@ -30,7 +30,7 @@ A pull request should
 
 - keep to one topic and describe what it changes and why;
 - add or adapt tests for changed behaviour (GitHub Actions runs them on Linux, Windows and macOS);
-- update the README or the pages in `docs/`, and the `## Unreleased` section at the top of `CHANGELOG.md` when users notice the change;
+- update the README or the [wiki](https://github.com/AVAtric/HexAlphaZero/wiki/Home) (a separate repository: `HexAlphaZero.wiki.git`), and the `## Unreleased` section at the top of `CHANGELOG.md` when users notice the change;
 - keep the interface on Tkinter and the standard library (no GUI or web frameworks), and put logic that
   is not about the window into `hexzero/services/`, where it can be tested without a display.
 

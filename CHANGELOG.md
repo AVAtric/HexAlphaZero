@@ -22,7 +22,7 @@ The release workflow publishes the section of a version as its GitHub release no
 - A finished training run can be deleted on Windows right away (its log file was kept open).
 - Switching the project folder ends the matches of the old project; closing the window always asks when
   a device switch is still pending.
-- The README is shorter and aimed at getting started; the details moved to [docs/](docs/README.md)
+- The README is shorter and aimed at getting started; the details moved to the [wiki](https://github.com/AVAtric/HexAlphaZero/wiki/Home)
   (window, command line, templates and learning, installation from source, architecture).
 
 ### Command line

@@ -10,7 +10,7 @@ network guides a Monte-Carlo tree search, the search produces better moves than 
 alone, and the network is trained to predict those moves and the game results. A desktop application lets
 you train, watch, play against and analyse the agent; every feature is also available on the command line.
 
-[![Python 3.14](https://img.shields.io/badge/python-3.14-blue)](docs/installation.md)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue)](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source)
 [![License: AGPL-3.0 or commercial](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20commercial-blue)](LICENSING.md)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#download)
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
@@ -64,7 +64,7 @@ The applications need no Python installation; the pretrained 7x7 network and the
 
 The source code of every release is attached by GitHub as **Source code (zip)** and **(tar.gz)**.
 
-Linux or Windows on ARM64 and NVIDIA GPUs (CUDA) use the [installation from source](docs/installation.md).
+Linux or Windows on ARM64 and NVIDIA GPUs (CUDA) use the [installation from source](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source).
 Intel Macs are not supported (PyTorch no longer publishes builds for them). Problems and ideas are welcome as
 [GitHub issues](https://github.com/AVAtric/HexAlphaZero/issues). 
 
@@ -80,7 +80,7 @@ HexAlphaZero.app/Contents/MacOS/HexAlphaZero train --template hex7   # macOS
 ```
 
 The applications train on the CPU, and on a Mac also on the Apple GPU. For an NVIDIA GPU (CUDA),
-[install from source](docs/installation.md). The applications are built and tested for every release by
+[install from source](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source). The applications are built and tested for every release by
 [GitHub Actions](.github/workflows/release.yml) from this repository.
 
 ## Your first agent
@@ -103,12 +103,12 @@ Training needs disk space: a finished run can be shrunk with **Free space** on t
 (the networks are kept), and **File > Settings...** frees space of all runs at once.
 
 Curious how the AI decides? Switch on **Expert mode** at the bottom of the sidebar: the Play page then
-shows the [control room](docs/gui.md), and the Training page every setting.
+shows the [control room](https://github.com/AVAtric/HexAlphaZero/wiki/The-Window), and the Training page every setting.
 
 ## Quick start
 
 1. **Open the GUI** and play against the pretrained network: start the [application](#download), or from
-   [source](docs/installation.md):
+   [source](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source):
 
    ```bash
    python main.py            # or: python -m hexzero
@@ -146,28 +146,30 @@ CPU instead, add `--set device=cpu` or choose `cpu` in the GUI.
 
 ## Documentation
 
+The [wiki](https://github.com/AVAtric/HexAlphaZero/wiki/Home) explains everything in detail:
+
 | Page | Contents |
 |---|---|
-| [The window (GUI)](docs/gui.md) | Every page, expert mode and the control room, Settings, disk space, log files. |
-| [Command line](docs/command-line.md) | All commands (`train`, `runs`, `stop`, `clean`, `delete`, `templates`, `insights`, `play`, `arena`, `plot`) and the project folder. |
-| [Templates and learning](docs/templates-and-learning.md) | Templates, the wizard, time estimates, the most important settings, and how the software learns from its own runs. |
-| [Installation from source](docs/installation.md) | Python 3.14 environments, GPU support (CUDA), verifying the installation. |
-| [How it works](docs/architecture.md) | The AlphaZero loop, every module, using an agent from your own code, performance, the files of a run. |
+| [The window (GUI)](https://github.com/AVAtric/HexAlphaZero/wiki/The-Window) | Every page, expert mode and the control room, Settings, disk space, log files. |
+| [Command line](https://github.com/AVAtric/HexAlphaZero/wiki/Command-Line) | All commands (`train`, `runs`, `stop`, `clean`, `delete`, `templates`, `insights`, `play`, `arena`, `plot`) and the project folder. |
+| [Templates and learning](https://github.com/AVAtric/HexAlphaZero/wiki/Templates-and-Learning) | Templates, the wizard, time estimates, the most important settings, and how the software learns from its own runs. |
+| [Installation from source](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source) | Python 3.14 environments, GPU support (CUDA), verifying the installation. |
+| [How it works](https://github.com/AVAtric/HexAlphaZero/wiki/How-It-Works) | The AlphaZero loop, every module, using an agent from your own code, performance, the files of a run. |
 
 
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| `error: HexAlphaZero needs Python 3.14 or newer` | The environment uses an older Python. Create a new one with Python 3.14 ([installation](docs/installation.md#2-create-an-environment-with-python-314)) and install the packages again; in PyCharm select its interpreter. |
+| `error: HexAlphaZero needs Python 3.14 or newer` | The environment uses an older Python. Create a new one with Python 3.14 ([installation](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source#2-create-an-environment-with-python-314)) and install the packages again; in PyCharm select its interpreter. |
 | `python` is an old version or packages are missing | The environment is not active: run `conda activate hexalphazero` or `source .venv/bin/activate` (Windows: `.venv\Scripts\Activate.ps1`) and check `python --version`. |
 | The time estimate is marked "rough" | No run of a similar size has been trained on this computer yet. After the first iterations of a run the estimates are based on measurements. |
 | `error: ... already contains a run` | The run name exists. Resume it (`--resume`) or choose another `run_name`. |
 | `the window needs Tkinter` (source install on Linux) | Install the Tk package of your distribution, e.g. `sudo apt install python3-tk`, or use a conda or uv environment. |
-| The window does not open, or something fails | The error is shown in a dialog and written to the log folder (**File > Show log files**, paths in [the GUI documentation](docs/gui.md)); please attach the log to a [GitHub issue](https://github.com/AVAtric/HexAlphaZero/issues). |
+| The window does not open, or something fails | The error is shown in a dialog and written to the log folder (**File > Show log files**, paths in [the GUI documentation](https://github.com/AVAtric/HexAlphaZero/wiki/The-Window)); please attach the log to a [GitHub issue](https://github.com/AVAtric/HexAlphaZero/issues). |
 | macOS says the app "cannot be opened" or "is damaged" | It is not signed with a paid certificate: right-click, **Open**, **Open**; or `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
 | Training is slow or unstable on `mps` | Choose `cpu` in the GUI (**Switch device** for a running run) or add `--set device=cpu`. |
-| The disk is filling up | **Free space** on the Training page, **File > Settings... > Disk space**, or `clean --all` on the [command line](docs/command-line.md). |
+| The disk is filling up | **Free space** on the Training page, **File > Settings... > Disk space**, or `clean --all` on the [command line](https://github.com/AVAtric/HexAlphaZero/wiki/Command-Line). |
 | Using a Linux server without a desktop | Train on the command line there (`python -m hexzero train ...`, e.g. inside `tmux`); copy the run folder to your own computer to look at it in the window, or use `ssh -X` to show the window remotely. |
 
 ## Updating
