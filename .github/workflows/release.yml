@@ -98,6 +98,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: README names this version (badge and Download section)
+        run: |
+          V="$(python3 packaging/version_tag.py --changelog)"
+          grep -qF "The current version is **$V**" README.md
+          grep -qF "badge/download-${V//-/--}-" README.md
       - name: Source archive of the tagged repository (.gitattributes excludes IDE files)
         run: |
           NAME="HexAlphaZero-$(python3 packaging/version_tag.py --changelog)"

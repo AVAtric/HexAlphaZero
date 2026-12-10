@@ -14,7 +14,7 @@ you train, watch, play against and analyse the agent; every feature is also avai
 [![License: AGPL-3.0 or commercial](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20commercial-blue)](LICENSING.md)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#download)
 [![tests](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml/badge.svg)](https://github.com/AVAtric/HexAlphaZero/actions/workflows/tests.yml)
-[![Latest release](https://img.shields.io/github/v/release/AVAtric/HexAlphaZero)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
+[![Download 1.0.0](https://img.shields.io/badge/download-1.0.0-brightgreen)](https://github.com/AVAtric/HexAlphaZero/releases/latest)
 
 - **Contents**: [Features](#features) - [Download](#download) - [Your first agent](#your-first-agent) - [Installation from source](#installation-from-source) - [Quick start](#quick-start) -
   [GUI](#the-gui) - [Templates](#templates) - [How the software learns](#how-the-software-learns) -
@@ -53,7 +53,8 @@ you train, watch, play against and analyse the agent; every feature is also avai
 
 ## Download
 
-Download the file for your system from the **[latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest)**.
+The current version is **1.0.0**. Download the file for your system from the **[latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest)**
+(on the repository page also under **Releases** on the right).
 The applications need no Python installation; the pretrained 7x7 network and the base templates are included.
 
 | System | File | Start |
@@ -324,8 +325,6 @@ this on a trusted network. Other options: `--port` (another free port is used wh
 `--root <project dir>`.
 
 Runs started from the command line appear in the GUI as well, and can be stopped from it.
-Runs started with a HexAlphaZero version older than the GUI are shown as "active" and can only
-be monitored; stop them in their terminal and resume them to get full control.
 
 ## Command line
 
@@ -356,9 +355,7 @@ Any config value can be overridden from the command line with
 
 A template is a TOML file that describes a training run. The base templates ship with the program
 ([`hexzero/base_templates/`](hexzero/base_templates)); your own templates are kept in `templates/` of the
-project folder (before version 0.3 this folder was called `configs/`; old files there are still listed
-and can be copied). Templates
-are managed on the **Templates** page of the GUI:
+project folder. Templates are managed on the **Templates** page of the GUI:
 
 - **Base templates** ship with HexAlphaZero and are read-only, so they stay a reliable reference. Copy
   one to change it.
@@ -510,7 +507,6 @@ it stops after the current iteration. Games saved from the GUI go to `saved_game
 |---|---|
 | `error: HexAlphaZero needs Python 3.14 or newer` | The environment uses an older Python. Create a new one with Python 3.14 ([step 2](#2-create-an-environment-with-python-314)) and install the packages again; in PyCharm select its interpreter. |
 | `python` is an old version or packages are missing | The environment is not active: run `conda activate hexalphazero` or `source .venv/bin/activate` (Windows: `.venv\Scripts\Activate.ps1`) and check `python --version`. |
-| `configs/hex7.toml` not found | The folder is called `templates/` since version 0.3: use `--template hex7` (old `configs/...` paths are redirected automatically when the file exists in `templates/`). |
 | The time estimate is marked "rough" | No run of a similar size has been trained on this computer yet. After the first iterations of a run the estimates are based on measurements. |
 | `error: ... already contains a run` | The run name exists. Resume it (`--resume`) or choose another `run_name`. |
 | The window does not open, the browser opens instead | The message in the terminal names the reason. On Linux the window needs an installed Chrome, Chromium, Edge or Brave (in a source install also WebKitGTK through the system's PyGObject); on Windows the Edge WebView2 runtime (preinstalled on current Windows 10 and 11), otherwise Edge in app mode is used. The GUI works the same in the browser. |
@@ -543,7 +539,8 @@ HexAlphaZero is dual-licensed (details in [LICENSING.md](LICENSING.md)):
   without publishing the source code under the AGPL-3.0, buy a commercial license from the copyright
   holder (contact through [github.com/AVAtric](https://github.com/AVAtric)).
 
-Versions up to 0.3.0 were released under the PolyForm Noncommercial License 1.0.0.
+This applies to HexAlphaZero 1.0.0 and every later version. Older development snapshots in the git
+history are covered in [LICENSING.md](LICENSING.md#development-history).
 
 ### Third-party components
 

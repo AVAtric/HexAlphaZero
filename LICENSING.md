@@ -28,10 +28,12 @@ AGPL-3.0 with terms agreed individually.
 
 For a commercial license, contact AVAtric through https://github.com/AVAtric.
 
-## Earlier versions
+## Development history
 
-Versions 0.1.0 to 0.3.0 were released under the PolyForm Noncommercial License 1.0.0 and remain
-available under that license. Version 0.4.0 and later are licensed as described above.
+HexAlphaZero 1.0.0 is the first release; it and every later version are licensed as described above.
+The git history also contains development snapshots from before 1.0.0. The snapshots from commit
+`4bd3f19` up to commit `d6755ca` include a `LICENSE.md` with the PolyForm Noncommercial License 1.0.0,
+which applies to those snapshots only.
 
 ## Third-party components
 
