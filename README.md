@@ -66,7 +66,7 @@ The applications need no Python installation; the pretrained 7x7 network and the
 
 Linux or Windows on ARM64 and NVIDIA GPUs (CUDA) use the [installation from source](#installation-from-source).
 Intel Macs are not supported (PyTorch no longer publishes builds for them). Problems and ideas are welcome as
-[GitHub issues](https://github.com/AVAtric/HexAlphaZero/issues).
+[GitHub issues](https://github.com/AVAtric/HexAlphaZero/issues). 
 
 Started without arguments the application opens its window. Your runs, templates and saved games are
 kept in the folder `HexAlphaZero` in your home folder (choose another with `--root <folder>` or the
