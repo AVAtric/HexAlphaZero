@@ -143,8 +143,11 @@ jobs:
           mkdir smoke && cd smoke
           "$APP" --version
           "$APP" templates
-          "$APP" train --template smoke --set train.iterations=1 --set selfplay.num_workers=2
-          test -f runs/smoke/checkpoints/best.pt
+          "$APP" train --root "$PWD/home" --template smoke --set train.iterations=1 --set selfplay.num_workers=2
+          test -f home/runs/smoke/checkpoints/best.pt
+          "$APP" runs --root "$PWD/home"
+          "$APP" clean smoke --root "$PWD/home"
+          test -f home/runs/smoke/checkpoints/best.pt
           # the window: opens every page, then closes itself
           HEXALPHAZERO_CONFIG="$PWD/config" $RUN "$APP" gui --root "$PWD/home" --smoke-test
           test -f home/pretrained/hex7_iter25.pt

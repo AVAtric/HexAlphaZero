@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## 1.2.0
+## Unreleased
 ### For everyone
 
 - **No more blinking**: the Overview page and the tables no longer rebuild themselves every second
@@ -19,6 +19,7 @@ The release workflow publishes the section of a version as its GitHub release no
   be played against and resumed. **Delete** removes a run. Both ask first and refuse while the run trains.
 - Game review: analysing a whole game no longer stalls when the current position is analysed at the
   same time; keyboard control keeps working after switching project folders.
+- A finished training run can be deleted on Windows right away (its log file was kept open).
 - Switching the project folder ends the matches of the old project; closing the window always asks when
   a device switch is still pending.
 - The README is shorter and aimed at getting started; the details moved to [docs/](docs/README.md)
