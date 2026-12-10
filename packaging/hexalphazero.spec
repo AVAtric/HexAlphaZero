@@ -7,6 +7,7 @@
 #   Windows  HexAlphaZero/HexAlphaZero.exe       (window, no console)
 #            HexAlphaZero/hexalphazero-cli.exe   (command line; also used for training processes)
 #   Linux    HexAlphaZero/HexAlphaZero          (window, and the command line)
+# The window is Tkinter: no web engine, no browser.
 # A folder build (not one-file): PyTorch is large and unpacking it at every start would be slow.
 import re
 import sys
@@ -22,19 +23,18 @@ from hexzero import __version__  # noqa: E402
 BUNDLE_VERSION = re.match(r"\d+\.\d+\.\d+", __version__).group(0)  # macOS wants numbers only
 
 ICONS = ROOT / "packaging" / "icons"
-datas = [(str(PKG / "gui" / "static"), "hexzero/gui/static"),
+datas = [(str(PKG / "desktop" / "icon.png"), "hexzero/desktop"),
          (str(ROOT / "build" / "THIRD-PARTY-NOTICES.txt"), "."),
          (str(PKG / "base_templates"), "hexzero/base_templates"),
          (str(PKG / "pretrained"), "hexzero/pretrained"),
          (str(ROOT / "LICENSE"), "."), (str(ROOT / "LICENSING.md"), ".")]
-hidden = (collect_submodules("uvicorn") + collect_submodules("hexzero") + collect_submodules("websockets")
-          + ["webview"])
-# Never bundled: unused heavy packages, and everything under a copyleft license (GNU readline from the
-# Python build, Qt bindings, GTK bindings). packaging/licenses.py checks the result.
-excludes = ["matplotlib", "tkinter", "_tkinter", "pytest", "IPython", "jupyter", "torch.utils.tensorboard",
-            "PIL", "readline", "_readline", "rlcompleter", "_gdbm", "dbm.gnu", "curses", "_curses",
-            "PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "gi", "webview.platforms.qt", "webview.platforms.gtk",
-            "webview.platforms.cef", "webview.platforms.android"]
+hidden = collect_submodules("hexzero")
+# The window is Tkinter (Tcl/Tk: BSD-style license), part of Python. Never bundled: unused heavy
+# packages, and everything under a copyleft license (GNU readline from the Python build, Qt and GTK
+# bindings). packaging/licenses.py checks the result.
+excludes = ["matplotlib", "pytest", "IPython", "jupyter", "torch.utils.tensorboard", "PIL",
+            "readline", "_readline", "rlcompleter", "_gdbm", "dbm.gnu", "curses", "_curses",
+            "PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "gi"]
 
 a = Analysis([str(ROOT / "packaging" / "launcher.py")], pathex=[str(ROOT)], datas=datas,
              hiddenimports=hidden, excludes=excludes, noarchive=False)
@@ -44,7 +44,7 @@ icon = {"darwin": ICONS / "HexAlphaZero.icns", "win32": ICONS / "HexAlphaZero.ic
 icon = str(icon) if icon and icon.exists() else None
 
 gui_exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="HexAlphaZero",
-              console=sys.platform.startswith("linux"),  # Linux: no separate console flavour exists
+              console=sys.platform.startswith("linux"),  # Linux has no console window to hide
               icon=icon, upx=False)
 executables = [gui_exe]
 if sys.platform == "win32":

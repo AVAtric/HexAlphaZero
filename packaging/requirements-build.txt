@@ -1,9 +1,6 @@
 # Exact versions used to build the release executables (see .github/workflows/release.yml).
 # PyTorch is installed separately: the CPU build on Linux and Windows, the default build on macOS.
 numpy==2.5.5
-fastapi==0.166.0
-uvicorn[standard]==0.56.0
 psutil==7.2.2
-pywebview==6.2.1
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.11

@@ -152,7 +152,19 @@ class TrainingManager:
         return {"run": run_name, "device": device, "restart": "after the current iteration"}
 
     def _restart_when_stopped(self, run_name: str) -> None:
+        try:
+            self._restart_loop(run_name)
+        except Exception as exc:  # never fail silently: the run would just stay stopped
+            with self._lock:
+                device = self.pending_device.pop(run_name, None)
+            run = self.ws.run_dir(run_name)
+            status = read_json(run / STATUS_FILE, {}) or {}
+            status["error"] = f"could not restart on {device}: {type(exc).__name__}: {exc}"
+            write_json_atomic(run / STATUS_FILE, status)
+
+    def _restart_loop(self, run_name: str) -> None:
         run = self.ws.run_dir(run_name)
+        stopped_since = None
         while True:
             time.sleep(1.0)
             if run_name not in self.pending_device:
@@ -162,7 +174,14 @@ class TrainingManager:
                 continue
             launched = self.procs.get(run_name)
             if launched is not None and launched.process.poll() is None:
-                continue  # the status says stopped, but the process is still shutting down
+                # The status says stopped, but the process is still shutting down. Its checkpoint and
+                # status are written, so a process that does not end within a minute is ended.
+                stopped_since = stopped_since or time.monotonic()
+                if time.monotonic() - stopped_since < 60:
+                    continue
+                launched.killed = True
+                launched.process.kill()
+                launched.process.wait(timeout=10)
             with self._lock:
                 device = self.pending_device.pop(run_name, None)
             if device is None:

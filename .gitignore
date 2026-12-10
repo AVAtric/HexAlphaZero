@@ -13,3 +13,4 @@ dist/
 learning/
 pretrained/
 img/*.mov
+.DS_Store

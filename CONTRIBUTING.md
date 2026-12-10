@@ -30,10 +30,24 @@ A pull request should
 
 - keep to one topic and describe what it changes and why;
 - add or adapt tests for changed behaviour (GitHub Actions runs them on Linux, Windows and macOS);
-- update the README and the topmost section of `CHANGELOG.md` when users notice the change;
-- keep the frontend free of external libraries (plain ES modules in `hexzero/gui/static/js/`).
+- update the README, and the `## Unreleased` section at the top of `CHANGELOG.md` when users notice the change;
+- keep the interface on Tkinter and the standard library (no GUI or web frameworks), and put logic that
+  is not about the window into `hexzero/services/`, where it can be tested without a display.
+
+### Releases
 
 The release executables are built with `python -m PyInstaller packaging/hexalphazero.spec` after
 `python packaging/licenses.py notices` (see [.github/workflows/release.yml](.github/workflows/release.yml)).
-A release is published by pushing a tag `v<version>` that matches `hexzero/__init__.py`; the README must
-name that version and `CHANGELOG.md` must have a section for it.
+
+To publish a release, write `#id<version>` into the message of a commit on `main`, for example
+`Improve the wizard texts #id1.1.3` (or `#id1.2.0-beta.1` for a pre-release). GitHub Actions then
+
+1. sets the version in `hexzero/__init__.py` and in the README, and renames the `## Unreleased`
+   section of `CHANGELOG.md` to `## 1.1.3`;
+2. commits this as `Release 1.1.3` and tags it `v1.1.3`;
+3. builds and tests the applications for Windows, macOS and Linux;
+4. publishes the release with the three downloads and the CHANGELOG section as notes (without one,
+   the commit message). A plain version becomes the latest release; one with a suffix a pre-release.
+
+A version can only be released once. Pushing a tag `v<version>` that matches `hexzero/__init__.py` also
+releases, and **Run workflow** on the release workflow builds without releasing.

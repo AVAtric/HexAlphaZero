@@ -13,9 +13,9 @@ license-files = ["LICENSE", "LICENSING.md"]
 dependencies = ["torch>=2.15", "numpy>=2.5"]
 
 [project.optional-dependencies]
-gui = ["fastapi>=0.166", "uvicorn[standard]>=0.56", "psutil>=7.2", "pywebview>=6.2"]
+gui = ["psutil>=7.2"]   # the window itself is Tkinter, part of Python
 plot = ["matplotlib>=3.11"]
-dev = ["pytest>=9.2", "httpx2>=2.18"]
+dev = ["pytest>=9.2"]
 
 [project.scripts]
 hexalphazero = "hexzero.cli:main"
@@ -32,7 +32,7 @@ include = ["hexzero", "hexzero.*"]
 
 [tool.setuptools.package-data]
 "hexzero" = ["base_templates/*.toml", "pretrained/*.pt"]
-"hexzero.gui" = ["static/*", "static/img/*", "static/js/*.js", "static/js/views/*.js"]
+"hexzero.desktop" = ["icon.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

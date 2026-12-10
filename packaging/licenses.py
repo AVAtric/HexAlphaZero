@@ -26,7 +26,7 @@ OUT = ROOT / "build" / "THIRD-PARTY-NOTICES.txt"
 # it, is GPL-2.0 with an exception that explicitly allows distributing the result under any license.
 BUILD_ONLY = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "macholib", "pefile", "pywin32-ctypes",
               "pip", "setuptools", "wheel", "packaging", "pytest", "pluggy", "iniconfig", "pygments", "pillow",
-              "httpx2", "httpcore2", "hexzero"}
+              "hexzero"}
 REFUSED = re.compile(r"\b(A?GPL|LGPL|GNU (Lesser |Affero )?General Public|SSPL|EUPL|OSL|"
                      r"Commons Clause|Non-?Commercial|CC-BY-NC)", re.I)
 REFUSED_NATIVE = re.compile(r"(^|[/\\])(lib)?(readline|gdbm|Qt6?\w*|gtk|gdk|webkit2gtk|gnutls|"
@@ -74,6 +74,19 @@ def python_license() -> str:
     return "Python Software Foundation License Version 2 (see https://docs.python.org/3/license.html)"
 
 
+def tcltk_license() -> str:
+    """The license of Tcl/Tk (BSD-style), which Python's tkinter brings along for the window."""
+    try:
+        import tkinter
+        library = Path(tkinter.Tcl().eval("info library"))
+    except Exception:  # noqa: BLE001 - no Tk in this Python: nothing is bundled
+        return ""
+    for cand in (library / "license.terms", library.parent / "license.terms"):
+        if cand.is_file():
+            return cand.read_text(encoding="utf-8", errors="replace")
+    return "Tcl/Tk license (BSD-style): https://www.tcl-lang.org/software/tcltk/license.html"
+
+
 def notices() -> int:
     refused, parts = [], []
     dists = bundled()
@@ -84,11 +97,12 @@ def notices() -> int:
     header = ("HexAlphaZero bundles the following third-party components. Each is used under its own\n"
               "license, reproduced below. HexAlphaZero itself: see LICENSE and LICENSING.md.\n\n")
     summary = "".join(f"  {d.metadata['Name']} {d.version}  ({license_of(d)})\n" for d in dists)
-    parts.append(header + f"  Python {sys.version.split()[0]}  (PSF-2.0)\n" + summary)
+    tk = tcltk_license()
+    parts.append(header + f"  Python {sys.version.split()[0]}  (PSF-2.0)\n"
+                 + ("  Tcl/Tk  (BSD-style Tcl/Tk license)\n" if tk else "") + summary)
     parts.append(f"{'=' * 78}\nPython {sys.version.split()[0]}\n{'=' * 78}\n{python_license()}")
-    for extra in sorted((ROOT / "packaging" / "notices").glob("*.txt")):  # files bundled by packages
-        parts.append(f"{'=' * 78}\n{extra.stem} (shipped with pywebview on Windows)\n{'=' * 78}\n"
-                     f"{extra.read_text(encoding='utf-8')}")
+    if tk:
+        parts.append(f"{'=' * 78}\nTcl/Tk (the window toolkit used through Python's tkinter)\n{'=' * 78}\n{tk}")
     for d in dists:
         body = "\n\n".join(f"--- {name}\n{text}" for name, text in license_texts(d)) or f"License: {license_of(d)}"
         parts.append(f"{'=' * 78}\n{d.metadata['Name']} {d.version} ({license_of(d)})\n{'=' * 78}\n{body}")

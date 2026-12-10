@@ -2,6 +2,35 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+
+HexAlphaZero now has a native desktop window. No web browser, web engine or local web server is
+involved any more, on any system.
+
+### For everyone
+
+- **Native window on Windows, macOS and Linux**, built with Tkinter (part of Python; Tcl/Tk under a
+  BSD-style license, free for commercial use). The browser that opened on some Windows and Linux
+  computers, and the background server that kept running after the browser was closed, are gone.
+- **Closing the window ends the program.** If a training run is active, HexAlphaZero asks whether to
+  keep training in the background, stop after the current iteration, or stop now.
+- **Error-proof**: unexpected errors are shown in a dialog and written to a log file (**File > Show log
+  files**); the window keeps working. Searches and file scans run in the background so the window
+  never freezes. The window remembers its size, the last page and the project folder.
+- **File > Open project folder...** switches between project folders; Ctrl+1 to Ctrl+7 switch pages.
+- Clearer pages: a dark theme with high-DPI support, coloured board edges, a win-probability bar and
+  chart, a whole-game analysis in Game review with click-to-jump, and a player list for tournaments.
+- Releases contain three files (Windows, macOS, Linux); GitHub attaches the source code itself.
+
+### For developers
+
+- `hexzero/gui/` (FastAPI server, WebSocket, JavaScript frontend, pywebview) was replaced by
+  `hexzero/services/` (UI-independent, tested without a display) and `hexzero/desktop/` (the window).
+  FastAPI, uvicorn, websockets, pywebview and httpx2 are no longer dependencies.
+- `hexalphazero gui` has only `--root`; `--browser`, `--no-browser`, `--host` and `--port` were removed.
+- Releases start from a commit message: `#id1.1.3` sets the version, tags, builds and publishes
+  (see CONTRIBUTING.md). `packaging/release.py` replaces `packaging/version_tag.py`.
+
 ## 1.0.0
 
 The first release of HexAlphaZero. Download the application for your system (no Python needed), or

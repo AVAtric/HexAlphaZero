@@ -3,7 +3,7 @@
 Examples::
 
     hexalphazero                                   # the GUI (same as: python -m hexzero / python main.py)
-    hexalphazero gui --browser                     # the GUI in the web browser instead of its own window
+    hexalphazero gui --root ~/my-hex-project       # the GUI for another project folder
     hexalphazero train --template hex7
     hexalphazero train --set run_name=hex7 --resume
     hexalphazero train --template smoke --set train.iterations=3
@@ -19,13 +19,14 @@ From a source checkout, ``python -m hexzero <command>`` and ``python main.py <co
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import multiprocessing
 import sys
 from pathlib import Path
 
 from . import __version__
-from .runtime import BUNDLED_PRETRAINED_DIR, default_root, ensure_streams
+from .runtime import BUNDLED_PRETRAINED_DIR, ensure_streams
 
 COMMANDS = ("gui", "train", "play", "arena", "templates", "insights", "plot")
 
@@ -200,13 +201,16 @@ def _cmd_plot(args: argparse.Namespace) -> None:
 
 
 def _cmd_gui(args: argparse.Namespace) -> None:
-    try:
-        from .gui.app import run_gui
-    except ImportError as exc:
-        sys.exit(f"error: the GUI needs extra packages ({exc.name}). Install them with:\n"
-                 f"  python -m pip install -r requirements.txt")
-    mode = "server" if args.no_browser else ("browser" if args.browser else "window")
-    run_gui(args.root or default_root(), args.host, args.port, mode)
+    try:  # part of Python, but some Linux distributions ship it as a separate package
+        importlib.import_module("tkinter")
+    except ImportError:
+        sys.exit("error: the window needs Tkinter, which this Python lacks. Install it, e.g. on Debian/Ubuntu:\n"
+                 "  sudo apt install python3-tk\n"
+                 "or use the downloadable application, which includes it. The command line works without it.")
+    from .desktop import run_gui
+    code = run_gui(args.root, smoke_test=args.smoke_test)
+    if code:
+        sys.exit(code)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -220,11 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root", type=Path, default=None,
                    help="project folder with runs/ and templates/ (default: the current folder if it is a "
                         "project, else ~/HexAlphaZero; or $HEXALPHAZERO_HOME)")
-    p.add_argument("--browser", action="store_true", help="open the GUI in the web browser instead of its own window")
-    p.add_argument("--no-browser", action="store_true", help="only start the server (e.g. on a remote machine)")
-    p.add_argument("--host", default="127.0.0.1",
-                   help="interface to bind (0.0.0.0 makes the GUI reachable from other machines)")
-    p.add_argument("--port", type=int, default=8765, help="port (another free port is used if it is taken)")
+    p.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)  # CI: open every page, then exit
     p.set_defaults(func=_cmd_gui)
 
     p = sub.add_parser("train", help="run the AlphaZero training loop")
@@ -270,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def normalize_argv(argv: list[str]) -> list[str]:
-    """No command means the GUI: ``hexalphazero`` and ``hexalphazero --port 9000`` open it."""
+    """No command means the GUI: ``hexalphazero`` and ``hexalphazero --root folder`` open it."""
     argv = [a for a in argv if not a.startswith("-psn_")]  # process serial number macOS may pass to apps
     if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
         return ["gui", *argv]

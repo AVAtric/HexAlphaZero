@@ -15,6 +15,7 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 BASE_TEMPLATES_DIR = PACKAGE_DIR / "base_templates"
 BUNDLED_PRETRAINED_DIR = PACKAGE_DIR / "pretrained"
 HOME_ENV = "HEXALPHAZERO_HOME"
+CONFIG_ENV = "HEXALPHAZERO_CONFIG"
 APP_NAME = "HexAlphaZero"
 PROJECT_MARKERS = ("runs", "templates", "configs", "pretrained", "learning")
 
@@ -72,3 +73,17 @@ def ensure_streams() -> None:
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
+def config_dir() -> Path:
+    """Per-user folder for settings and logs of the desktop application (never inside a project);
+    $HEXALPHAZERO_CONFIG overrides it."""
+    if os.environ.get(CONFIG_ENV):
+        return Path(os.environ[CONFIG_ENV]).expanduser()
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / APP_NAME

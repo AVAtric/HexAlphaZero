@@ -1,5 +1,5 @@
-"""The application shell: GUI as the default command, runtime paths, live updates over WebSocket."""
-import json
+"""The application shell: GUI as the default command, runtime paths, the desktop window."""
+import os
 import sys
 from pathlib import Path
 
@@ -10,12 +10,12 @@ from hexzero import cli, runtime
 
 def test_no_command_opens_the_gui():
     assert cli.normalize_argv([]) == ["gui"]
-    assert cli.normalize_argv(["--port", "9000"]) == ["gui", "--port", "9000"]
+    assert cli.normalize_argv(["--root", "x"]) == ["gui", "--root", "x"]
     assert cli.normalize_argv(["-psn_0_12345"]) == ["gui"]  # what macOS may pass to an app bundle
     assert cli.normalize_argv(["--version"]) == ["--version"]
     assert cli.normalize_argv(["train", "--template", "smoke"])[0] == "train"
-    args = cli.build_parser().parse_args(cli.normalize_argv(["--browser"]))
-    assert args.func is cli._cmd_gui and args.browser and args.root is None
+    args = cli.build_parser().parse_args(cli.normalize_argv([]))
+    assert args.func is cli._cmd_gui and args.root is None and not args.smoke_test
 
 
 def test_version_flag(capsys):
@@ -38,61 +38,32 @@ def test_runtime_paths(tmp_path, monkeypatch):
     assert {p.stem for p in runtime.BASE_TEMPLATES_DIR.glob("*.toml")} >= {"smoke", "hex7", "hex9", "hex11"}
 
 
-def test_websocket_announces_changes(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi")
-    pytest.importorskip("httpx2")
-    from fastapi.testclient import TestClient
+def test_desktop_helpers():
+    from hexzero.desktop import widgets
 
-    from hexzero.gui import live
-    from hexzero.gui.server import create_app
-
-    monkeypatch.setattr(live, "INTERVAL", 0.05)
-    app = create_app(tmp_path)
-    with TestClient(app) as c:
-        with pytest.raises(Exception):  # a page from another origin may not listen in
-            with c.websocket_connect("/ws", headers={"origin": "http://evil.example"}) as ws:
-                ws.receive_text()
-        with c.websocket_connect("/ws") as ws:
-            assert json.loads(ws.receive_text())["type"] == "hello"
-            ws.send_text("ping")
-            assert json.loads(ws.receive_text())["type"] == "pong"
-            run = tmp_path / "runs" / "r1"
-            run.mkdir(parents=True)
-            (run / "status.json").write_text("{}")
-            topics = set()
-            while "runs" not in topics:
-                msg = json.loads(ws.receive_text())
-                if msg["type"] == "changed":
-                    topics |= set(msg["topics"])
-            (tmp_path / "templates").mkdir()
-            (tmp_path / "templates" / "x.toml").write_text('run_name = "x"\n')
-            while "templates" not in topics:
-                msg = json.loads(ws.receive_text())
-                if msg["type"] == "changed":
-                    topics |= set(msg["topics"])
+    assert widgets.move_name(0, 7) == "A1" and widgets.move_name(48, 7) == "G7"
+    # X connects left-right along the first row; O top-bottom down the first column
+    board = [0] * 9
+    for i in (0, 1, 2):
+        board[i] = 1
+    assert widgets.winner_of(board, 3) == 1 and widgets.winning_chain(board, 3, 1) == {0, 1, 2}
+    assert widgets.winner_of(widgets.board_from_moves([0, 1, 3], 3), 3) == 0
+    assert widgets.duration(90) == "2 min" and widgets.duration(None) == "-"
+    assert widgets.heat_colour(0) == "#262c3b" and widgets.diverging_colour(1) == "#3dd68c"
 
 
-def test_window_falls_back_to_an_installed_chromium_browser(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi")
-    from hexzero.gui import app
+def _display_available() -> bool:
+    return sys.platform in ("win32", "darwin") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
-    monkeypatch.setattr(app.shutil, "which", lambda name: None)
-    monkeypatch.setattr(app, "CHROMIUM_PATHS", {})
-    assert app.find_chromium() is None and app.open_app_mode("http://x/", tmp_path) is False
-    monkeypatch.setattr(app.shutil, "which", lambda name: "/usr/bin/chromium" if name == "chromium" else None)
-    calls = []
 
-    def fake_run(cmd, **kwargs):
-        calls.append(cmd)
-        clock[0] += 10  # the window stayed open for a while
+@pytest.mark.skipif(not _display_available(), reason="needs a display")
+def test_window_opens_every_page(tmp_path, monkeypatch):
+    pytest.importorskip("tkinter")
+    monkeypatch.setenv(runtime.CONFIG_ENV, str(tmp_path / "cfg"))  # keep the user's settings untouched
+    from hexzero.desktop import app
 
-    clock = [0.0]
-    monkeypatch.setattr(app.subprocess, "run", fake_run)
-    monkeypatch.setattr(app.time, "monotonic", lambda: clock[0])
-    assert app.open_app_mode("http://localhost:1/", tmp_path) is True
-    assert calls[0][0] == "/usr/bin/chromium" and "--app=http://localhost:1/" in calls[0]
-    assert f"--user-data-dir={app.cache_dir() / 'window-profile'}" in calls[0]
-    assert tmp_path not in (app.cache_dir() / "window-profile").parents  # never inside the project
+    assert app.run_gui(tmp_path / "project", smoke_test=True) == 0
+    assert (tmp_path / "project" / "pretrained").is_dir() and (tmp_path / "cfg" / "logs").is_dir()
 
 
 def test_license_policy():

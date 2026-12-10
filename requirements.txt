@@ -1,11 +1,8 @@
 # Minimum versions are the current releases this project is tested with (December 2026).
 # Install with:  python -m pip install -r requirements.txt
+# The window uses Tkinter, which is part of Python (Debian/Ubuntu: sudo apt install python3-tk).
 torch>=2.15                 # >= 2.6 is required for safe checkpoint loading (CVE-2025-32434)
 numpy>=2.5
-fastapi>=0.166              # GUI (python -m hexzero gui)
-uvicorn[standard]>=0.56     # GUI web server
-psutil>=7.2                 # GUI: monitor and kill training runs
-pywebview>=6.2              # GUI: own application window with the system's web engine
+psutil>=7.2                 # GUI: monitor and stop training runs
 matplotlib>=3.11            # optional: python -m hexzero plot
 pytest>=9.2                 # optional: python -m pytest
-httpx2>=2.18                # optional: lets the tests exercise the GUI's HTTP API

@@ -44,8 +44,8 @@ you train, watch, play against and analyse the agent; every feature is also avai
   rates diverge, which device trains faster and, from controlled runs, which hyperparameter values learn
   faster. Findings come with their evidence; only statistically certain ones change templates
   automatically, every change is logged and can be reverted. A diverging run heals itself.
-- **Desktop application** for macOS, Windows and Linux (no Python needed) with its own window and
-  live updates over a WebSocket; the same interface also runs in a browser or on a remote machine.
+- **Native desktop application** for macOS, Windows and Linux (no Python needed): one window built with
+  Tkinter, no web browser or web engine involved, pages that update themselves while training runs.
 - GUI: start/stop/resume training and switch it between devices, play against the agent,
   arena matches and tournaments, game replay with mistake detection, opening statistics and a
   position explorer.
@@ -62,16 +62,18 @@ The applications need no Python installation; the pretrained 7x7 network and the
 |---|---|---|
 | Windows 10/11, x64 | `HexAlphaZero-<version>-win64.zip` | Unzip, open the folder `HexAlphaZero`, double-click `HexAlphaZero.exe`. In the SmartScreen dialog choose **More info**, **Run anyway**. |
 | macOS 14 or newer, Apple Silicon (M1 and newer) | `HexAlphaZero-<version>-OSXarm64.zip` | Unzip, move `HexAlphaZero.app` to Applications. The first time: right-click it, **Open**, then **Open** again (the app is not signed with a paid Apple certificate). Or: `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
-| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux64.zip` | `unzip HexAlphaZero-*-linux64.zip`, then `./HexAlphaZero/HexAlphaZero`. The window uses an installed Chrome, Chromium, Edge or Brave; without one the GUI opens in the default browser. |
-| Source code | `HexAlphaZero-<version>-src.zip` | The repository at this version, for the [installation from source](#installation-from-source). |
+| Linux x64 (Ubuntu 22.04 or newer and similar) | `HexAlphaZero-<version>-linux64.zip` | `unzip HexAlphaZero-*-linux64.zip`, then `./HexAlphaZero/HexAlphaZero`. |
+
+The source code of every release is attached by GitHub as **Source code (zip)** and **(tar.gz)**.
 
 Linux or Windows on ARM64 and NVIDIA GPUs (CUDA) use the [installation from source](#installation-from-source).
 Intel Macs are not supported (PyTorch no longer publishes builds for them). Problems and ideas are welcome as
 [GitHub issues](https://github.com/AVAtric/HexAlphaZero/issues). 
 
 Started without arguments the application opens its window. Your runs, templates and saved games are
-kept in the folder `HexAlphaZero` in your home folder (choose another with `--root <folder>` or the
-environment variable `HEXALPHAZERO_HOME`). The same program is the command line:
+kept in the folder `HexAlphaZero` in your home folder (choose another with **File > Open project
+folder...**, `--root <folder>` or the environment variable `HEXALPHAZERO_HOME`; the window remembers the
+folder opened last). The same program is the command line:
 
 ```bash
 HexAlphaZero train --template hex7          # Linux: ./HexAlphaZero/HexAlphaZero ...
@@ -96,8 +98,8 @@ a guide with three steps and marks the next one:
    is closed, and can be stopped and resumed at any time. The **Training** page shows the progress and
    says in plain words how strong the agent is so far.
 3. **Play against it.** After the first iteration, **Play against it** opens a game against the best
-   network of your run. **Hint** suggests a move, **Show AI analysis** colours the board by what the AI
-   considers. In the **Arena** your agents play each other and get Elo ratings.
+   network of your run. **Hint** suggests a move, **Show what the agent thinks** colours the board by
+   what the AI considers. In the **Arena** your agents play each other and get Elo ratings.
 
 Curious how the AI decides? Switch on **Expert mode** at the bottom of the sidebar: the Play page then
 shows the [control room](#the-gui), and the Training page every setting.
@@ -121,7 +123,7 @@ git clone https://github.com/AVAtric/HexAlphaZero.git
 cd HexAlphaZero
 ```
 
-Or download `HexAlphaZero-<version>-src.zip` from the [latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest),
+Or download **Source code (zip)** from the [latest release](https://github.com/AVAtric/HexAlphaZero/releases/latest),
 unzip it and open a terminal in the unzipped folder.
 
 All further commands are run from this folder.
@@ -217,9 +219,11 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-This installs current versions of PyTorch, NumPy, FastAPI, uvicorn, psutil, pywebview (the application
-window with the system's web engine), matplotlib, pytest and httpx2 (see
-[`requirements.txt`](requirements.txt)).
+This installs current versions of PyTorch, NumPy, psutil, matplotlib and pytest (see
+[`requirements.txt`](requirements.txt)). The window uses Tkinter, which comes with Python. Only some
+Linux distributions ship it as a separate package: if `python -c "import tkinter"` fails, install it
+(Debian/Ubuntu: `sudo apt install python3-tk`, Fedora: `sudo dnf install python3-tkinter`; conda and
+uv environments include it).
 
 **GPU support**
 
@@ -262,7 +266,7 @@ python -m pytest                 # about 20 s; all tests should pass
    python -m hexzero train --template smoke
    ```
 
-3. **Create your own agent with the wizard**: on the **Templates** page click **New with wizard** and
+3. **Create your own agent with the wizard**: on the **Templates** page click **Wizard** and
    choose a goal, the board size, how much time the computer may train and the device. The wizard
    explains every setting, estimates the time on your computer and can start the training directly
    (see also [Your first agent](#your-first-agent)).
@@ -283,25 +287,29 @@ CPU instead, add `--set device=cpu` or choose `cpu` in the GUI.
 ## The GUI
 
 ```bash
-python main.py                    # the application window (also: python -m hexzero, or the app)
-python -m hexzero gui --browser   # the same interface in the web browser
-python -m hexzero gui --no-browser --host 0.0.0.0   # only the server, e.g. on a remote machine
+python main.py                              # the application window (also: python -m hexzero, or the app)
+python -m hexzero gui --root ~/hex-project  # the window for another project folder
 ```
 
-The interface is a local web application: a small server on this computer (FastAPI) and pages that it
-shows in the application's own window, which uses the system's web engine (WebKit on macOS, Edge
-WebView2 on Windows; on Linux an installed Chrome, Chromium, Edge or Brave in app mode, a window without
-tabs and address bar). The same pages can therefore also run in any browser, on
-this or another computer. The server pushes changes over a WebSocket (runs, logs, jobs, templates), so
-the pages update as soon as something happens without polling; the dot at the bottom of the sidebar
-shows the connection. Nothing needs the internet. Closing the window ends the GUI; training runs
-started from it keep running in their own process and appear again when the GUI is reopened.
+The interface is a native desktop window built with Tkinter, part of Python (Tcl/Tk under a BSD-style
+license): no web server, no browser, no web engine and nothing that needs the internet. It looks the
+same on Windows, macOS and Linux and adapts to high-resolution screens. Searches, file scans and
+matches run on background threads, so the window stays responsive; the visible page refreshes itself
+every one or two seconds (runs, logs, jobs).
+
+Closing the window ends the program completely. Training runs are separate processes: if one is
+running, HexAlphaZero asks whether it should **keep training** in the background (open HexAlphaZero
+again to watch or stop it), **stop after this iteration**, or **stop now**. Running matches and
+tournaments end with the window. Unexpected errors are shown in a dialog and written to the log file
+(**File > Show log files**; `~/Library/Application Support/HexAlphaZero/logs` on macOS,
+`%APPDATA%\HexAlphaZero\logs` on Windows, `~/.config/HexAlphaZero/logs` on Linux); the window keeps
+working. Ctrl+1 to Ctrl+7 switch pages, Ctrl+Q quits.
 
 | Page | What you can do |
 |---|---|
 | **Overview** | A getting-started guide (plan your agent, train it, play against it) that shows the next step, all training runs with live status and progress, background jobs, and every network (checkpoint) in the project. |
 | **Templates** | All training templates with the estimated training time on this computer, checks with one-click fixes, and their settings. Create templates with the **wizard** or **from scratch**, copy, edit (form with an explanation for every value, or the TOML file) and delete them. Base templates are read-only; a template used by a running run cannot be deleted. The panel "What the software has learned" lists the findings from past runs with their evidence, the switch for automatic adaptation and the change history with **Revert**. See [Templates](#templates). |
-| **Training** | Start a run from a template: in simple mode set only the number of iterations and the device, in expert mode also board size, network size, simulations, games per iteration, workers and free `section.key=value` overrides. Resume a run with more iterations (it continues with its own stored settings; the form fields override them); monitor it live: phase and how long it has been running, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log (including the error of a failed launch). **Stop after iteration** finishes the current iteration and saves; **Kill** ends the process and all its self-play workers at once (resume continues from the last checkpoint). **Switch device** moves a running run to another device (for example from the Apple GPU `mps` to `cpu`): it finishes the current iteration and resumes on the new device (keep the GUI open until then). A run whose process disappeared (crash, `kill -9`, reboot) is shown as **interrupted**. A summary in plain words says how strong the agent is so far, and **Play against it** opens the game against its best network. |
+| **Training** | Start a run from a template: in simple mode set only the number of iterations and the device, in expert mode also board size, network size, simulations, games per iteration, workers and free `section.key=value` overrides. Resume a run with more iterations (it continues with its own stored settings; the form fields override them); monitor it live: phase and how long it has been running, ETA, losses, evaluation scores, game length, first-player win rate, speed, learning rate, and the log (including the error of a failed launch). **Stop after iteration** finishes the current iteration and saves; **Stop now** ends the process and all its self-play workers at once (resume continues from the last checkpoint). **Switch device** moves a running run to another device (for example from the Apple GPU `mps` to `cpu`): it finishes the current iteration and resumes on the new device (keep the GUI open until then). A run whose process disappeared (crash, `kill -9`, reboot) is shown as **interrupted**. A summary in plain words says how strong the agent is so far, and **Play against it** opens the game against its best network. |
 | **Play** | Play X or O against any network, the rollout MCTS or a random player, on any board size from 3x3 to 19x19 (a network plays the size it was trained on; for other sizes the GUI picks a fitting network or the rollout MCTS); human vs human with engine support; or watch two agents play each other. Mode, agents and simulations can be changed in the middle of a game, e.g. to let two agents finish a game you started. Optional analysis overlay: search heatmap, the expected continuation as numbered ghost stones, win-probability bar and graph, top moves with visits, prior and value. Undo, hint and save. In expert mode the **control room** shows how the AI decides (see below). |
 | **Arena** | Simulate matches between any two players (with separate simulation budgets), or a round-robin tournament with Bradley-Terry/Elo ratings. Every opening is played with both colours. |
 | **Game review** | Replay any stored game (your games, matches, tournaments, and the self-play and evaluation games that training stores each iteration) with keyboard control. A network can analyse each position, or the whole game to draw the win-probability graph and list the biggest mistakes. |
@@ -319,12 +327,7 @@ position the AI searches:
 
 The **Play / analysis device** selector at the bottom of the sidebar chooses where Play, Game review,
 Analysis and Arena run their networks: `cpu` (default, lowest latency for small networks), `mps` or `cuda`.
-Devices this machine does not have are disabled. The GUI works in Chrome, Safari and Firefox.
-
-`--host 0.0.0.0` makes the GUI reachable from other machines (for example to watch a run on
-another computer). Anyone who can reach the port can then start and stop training, so only do
-this on a trusted network. Other options: `--port` (another free port is used when it is taken), `--browser`, `--no-browser`,
-`--root <project dir>`.
+Only the devices this machine has are offered.
 
 Runs started from the command line appear in the GUI as well, and can be stopped from it.
 
@@ -458,8 +461,9 @@ best one so far and against a fixed MCTS baseline (Elo), and the best network co
 | `hexzero/advisor.py` | Time estimates, template checks with fixes, and the template wizard. |
 | `hexzero/agent.py` | Playing agent with analysis (win probability, top moves, PV), plus an adapter for `HexPosition.human_vs_machine`. |
 | `hexzero/cli.py`, `hexzero/runtime.py` | Command line (the GUI is the default command); where the program runs (source, package or executable), the project folder and how to start training processes. |
-| `hexzero/gui/` | `app.py` opens the window, browser or server; `server.py` has the REST routes and the `/ws` WebSocket; `live.py` watches the project and announces changes; `workspace.py` (runs, checkpoints, games), `training.py` (training processes), `analysis.py` (positions, MCTS), `jobs.py` (matches, tournaments, Elo), `template_service.py` (templates and learning). The frontend in `static/` is dependency-free: ES modules in `js/` (`core.js`, one module per page in `views/`), an SVG hex board and SVG charts. |
-| `packaging/` | PyInstaller spec, launcher and icons of the desktop application; [`release.yml`](.github/workflows/release.yml) builds it for every system. |
+| `hexzero/services/` | Everything the interface does, independent of it: `workspace.py` (runs, checkpoints, games), `training.py` (training processes: start, stop, kill, switch device), `analysis.py` (positions, MCTS, control-room data), `jobs.py` (matches, tournaments, Elo), `template_service.py` (templates and learning); `Services` bundles them for one project folder. |
+| `hexzero/desktop/` | The native window (Tkinter): `app.py` (window, navigation, menu, closing, error handling and logging), `theme.py` (dark theme, high-DPI scaling), `widgets.py` (background tasks, hex board and charts drawn on canvases), one module per page in `pages/`. |
+| `packaging/` | PyInstaller spec, launcher and icons of the desktop application, the license check, and `release.py` (versions and the `#id` release trigger); [`release.yml`](.github/workflows/release.yml) builds the application for every system. |
 
 ### Conventions
 
@@ -511,12 +515,11 @@ it stops after the current iteration. Games saved from the GUI go to `saved_game
 | `python` is an old version or packages are missing | The environment is not active: run `conda activate hexalphazero` or `source .venv/bin/activate` (Windows: `.venv\Scripts\Activate.ps1`) and check `python --version`. |
 | The time estimate is marked "rough" | No run of a similar size has been trained on this computer yet. After the first iterations of a run the estimates are based on measurements. |
 | `error: ... already contains a run` | The run name exists. Resume it (`--resume`) or choose another `run_name`. |
-| The window does not open, the browser opens instead | The message in the terminal names the reason. On Linux the window needs an installed Chrome, Chromium, Edge or Brave (in a source install also WebKitGTK through the system's PyGObject); on Windows the Edge WebView2 runtime (preinstalled on current Windows 10 and 11), otherwise Edge in app mode is used. The GUI works the same in the browser. |
+| `the window needs Tkinter` (source install on Linux) | Install the Tk package of your distribution, e.g. `sudo apt install python3-tk`, or use a conda or uv environment. |
+| The window does not open, or something fails | The error is shown in a dialog and written to the log folder (**File > Show log files**, paths in [The GUI](#the-gui)); please attach the log to a [GitHub issue](https://github.com/AVAtric/HexAlphaZero/issues). |
 | macOS says the app "cannot be opened" or "is damaged" | It is not signed with a paid certificate: right-click, **Open**, **Open**; or `xattr -dr com.apple.quarantine HexAlphaZero.app`. |
-| The sidebar shows "Reconnecting..." | The GUI server was stopped or restarted. The page reconnects on its own and polls meanwhile. |
 | Training is slow or unstable on `mps` | Choose `cpu` in the GUI (**Switch device** for a running run) or add `--set device=cpu`. |
-| Using a Linux server without a desktop | Start the GUI with `python -m hexzero gui --no-browser` and forward the port: `ssh -L 8765:localhost:8765 user@server`, then open `http://localhost:8765` locally. |
-| The GUI shows an old version after an update (browser) | Reload the page without the cache (Ctrl+Shift+R, on macOS Cmd+Shift+R). |
+| Using a Linux server without a desktop | Train on the command line there (`python -m hexzero train ...`, e.g. inside `tmux`); copy the run folder to your own computer to look at it in the window, or use `ssh -X` to show the window remotely. |
 
 ## Updating
 
@@ -557,17 +560,15 @@ history are covered in [LICENSING.md](LICENSING.md#development-history).
 HexAlphaZero only depends on, and the applications only contain, components under permissive
 licenses (MIT, BSD, Apache 2.0, PSF, ISC, Zlib), so they do not restrict how HexAlphaZero itself is
 licensed, including commercially. The main ones are PyTorch (BSD-3-Clause), NumPy (BSD-3-Clause),
-FastAPI and Starlette (MIT, BSD-3-Clause), uvicorn and websockets (BSD-3-Clause), pydantic (MIT),
-psutil (BSD-3-Clause), pywebview (BSD-3-Clause) and Python (PSF). The application window uses the
-web engine of the operating system (WebKit on macOS, Microsoft Edge WebView2 on Windows) or an
-installed Chromium-based browser; no web engine is shipped. PyInstaller, which builds the
+psutil (BSD-3-Clause), Python (PSF) and Tcl/Tk, the toolkit of the window through Python's tkinter
+(BSD-style Tcl/Tk license). PyInstaller, which builds the
 executables, is GPL-2.0 with an exception that explicitly allows any license for the programs it
 builds.
 
 Every application contains `THIRD-PARTY-NOTICES.txt` with the license texts of all bundled
-components (on Windows including Microsoft's WebView2 SDK files, BSD-style license). The release build refuses copyleft (GPL, LGPL, AGPL) and noncommercial licenses, and
+components, including Python and Tcl/Tk. The release build refuses copyleft (GPL, LGPL, AGPL) and noncommercial licenses, and
 native libraries such as GNU readline or Qt: see [`packaging/licenses.py`](packaging/licenses.py).
-Optional tools that are not part of the applications (matplotlib, pytest, httpx2, tensorboard) are
+Optional tools that are not part of the applications (matplotlib, pytest, tensorboard) are
 also permissively licensed.
 
 Contributions are accepted under the terms in [CONTRIBUTING.md](CONTRIBUTING.md), which keep commercial

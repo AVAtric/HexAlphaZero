@@ -215,9 +215,8 @@ def test_wizard_applies_certain_findings(tmp_path):
 
 # ----------------------------------------------------------------------------- adaptation (GUI service)
 def test_auto_adaptation_is_logged_once_and_revertible(tmp_path):
-    pytest.importorskip("fastapi")
-    from hexzero.gui.template_service import TemplateService
-    from hexzero.gui.workspace import Workspace
+    from hexzero.services.template_service import TemplateService
+    from hexzero.services.workspace import Workspace
 
     (tmp_path / "templates").mkdir()
     for k in range(3):
