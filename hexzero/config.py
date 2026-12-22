@@ -13,6 +13,7 @@ from typing import Any
 
 @dataclass
 class GameConfig:
+    name: str = "hex"                # hex | checkers (see hexzero/games.py)
     board_size: int = 7
 
 
@@ -24,6 +25,8 @@ class ModelConfig:
     policy_channels: int = 32
     value_channels: int = 32
     value_hidden: int = 128
+    input_planes: int = 3            # set from the game: network input planes
+    policy_planes: int = 1           # set from the game: policy outputs per square
 
 
 @dataclass
@@ -72,7 +75,7 @@ class TrainConfig:
     min_replay_size: int = 2048
     sample_reuse: float = 4.0        # expected number of times each new sample is trained on
     steps_per_iteration: int = 0     # >0 overrides sample_reuse
-    augment: bool = True             # random 180-degree rotations
+    augment: bool = True             # random symmetries of the game (Hex: 180-degree rotations)
     checkpoint_keep: int = 5
     checkpoint_milestone_every: int = 10  # iter_* snapshots at multiples of this are kept forever (0 = off)
 
@@ -152,7 +155,16 @@ def strip_meta(values: dict[str, Any]) -> dict[str, Any]:
 def config_from_dict(values: dict[str, Any]) -> Config:
     cfg = Config()
     _apply(cfg, strip_meta(values))
+    sync_game(cfg)
     return cfg
+
+
+def sync_game(cfg: Config) -> None:
+    """Derive the network's input and output shape from the game (not user settings)."""
+    from .games import get_game
+    spec = get_game(cfg.game.name)
+    cfg.model.input_planes = spec.input_planes
+    cfg.model.policy_planes = spec.policy_planes
 
 
 def parse_override(text: str) -> dict[str, Any]:
@@ -192,9 +204,14 @@ DEVICES = ("auto", "cpu", "cuda", "mps")
 def validate(cfg: Config) -> None:
     """Reject settings that would crash or silently never work (e.g. a replay buffer that can never
     reach the size at which training starts)."""
+    from .games import get_game
     t, sp, mc, ev, m = cfg.train, cfg.selfplay, cfg.mcts, cfg.eval, cfg.model
-    if not 2 <= cfg.game.board_size <= 26:
+    spec = get_game(cfg.game.name)
+    if spec.name == "hex" and not 2 <= cfg.game.board_size <= 26:
         raise ValueError("game.board_size must be in [2, 26]")
+    if spec.name != "hex":
+        spec.check_size(cfg.game.board_size)
+    sync_game(cfg)
     if cfg.device not in DEVICES and not cfg.device.startswith("cuda:"):
         raise ValueError(f"device must be one of {', '.join(DEVICES)}")
     if not cfg.run_name or any(ch in cfg.run_name for ch in "/\\:") or cfg.run_name.startswith("."):

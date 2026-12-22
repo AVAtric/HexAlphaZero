@@ -83,36 +83,36 @@ def _cmd_train(args: argparse.Namespace) -> None:
 
 def _cmd_play(args: argparse.Namespace) -> None:
     from .agent import AlphaZeroAgent
-    from .game import HexState, action_to_str, str_to_action
-    from .utils import load_checkpoint
 
     agent = AlphaZeroAgent.from_checkpoint(args.checkpoint, args.sims, args.device)
-    size = int(load_checkpoint(args.checkpoint)["config"]["game"]["board_size"])
+    game, size = agent.game, agent.board_size
     human = {"first": 1, "second": -1, "none": 0}[args.human]
-    state = HexState(size)
-    print("Moves are entered as column letter + row number, e.g. 'c3'. 'quit' to stop.")
+    state = agent.new_game()
+    example = "'c3'" if game.name == "hex" else "'c3-d4' (a capture: 'c3xe5', one jump at a time)"
+    print(f"{game.title} on {size}x{size}. Enter moves like {example}. 'quit' to stop.")
     while not state.is_terminal():
         print()
         print(state.render())
         if state.to_play == human:
             try:
-                text = input(f"Your move ({'X' if human == 1 else 'O'}): ").strip()
+                text = input(f"Your move ({game.player(human)}): ").strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return
             if text.lower() in ("quit", "exit", "q"):
                 return
             try:
-                state.play(str_to_action(text, size))
+                state.play(game.parse_move(text, size))
             except ValueError as exc:
                 print(f"  {exc}")
         else:
             info = agent.analyse(state)
-            print(f"AI plays {action_to_str(info.action, size)}  ({info.describe(size)})")
+            print(f"AI plays {game.move_name(info.action, size)}  ({info.describe(size, game.name)})")
             state.play(info.action)
     print()
     print(state.render())
-    print(f"Winner: {'X (first player)' if state.winner == 1 else 'O (second player)'}")
+    print("Draw." if state.winner == 0 else
+          f"Winner: {game.player(state.winner)} ({'first' if state.winner == 1 else 'second'} player)")
 
 
 def _cmd_templates(args: argparse.Namespace) -> None:
@@ -240,13 +240,25 @@ def _make_player(spec: str, sims: int, device: str, name: str):
 def _cmd_arena(args: argparse.Namespace) -> None:
     from .arena import play_match
     from .config import Config
+    from .games import get_game
 
     a, cfg_a = _make_player(args.a, args.sims, args.device, "A")
     b, cfg_b = _make_player(args.b, args.sims_b or args.sims, args.device, "B")
+    if cfg_a and cfg_b and (cfg_a.game.name, cfg_a.game.board_size) != (cfg_b.game.name, cfg_b.game.board_size):
+        sys.exit(f"error: A plays {cfg_a.game.name} {cfg_a.game.board_size}x{cfg_a.game.board_size}, "
+                 f"B plays {cfg_b.game.name} {cfg_b.game.board_size}x{cfg_b.game.board_size}")
     cfg = cfg_a or cfg_b or Config()
+    if not (cfg_a or cfg_b):
+        cfg.game.name = args.game
+        cfg.game.board_size = get_game(args.game).default_size
     if args.size:
         cfg.game.board_size = args.size
-    res = play_match(a, b, cfg.mcts, cfg.game.board_size, args.games, args.opening_moves, seed=args.seed)
+    try:
+        get_game(cfg.game.name).check_size(cfg.game.board_size)
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")
+    res = play_match(a, b, cfg.mcts, cfg.game.board_size, args.games, args.opening_moves, seed=args.seed,
+                     game=cfg.game.name)
     print(res.summary(args.a, args.b))
     print(f"A won {res.wins_as_first}/{res.games_as_first} as first player and "
           f"{res.wins - res.wins_as_first}/{res.games - res.games_as_first} as second player")
@@ -368,6 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sims-b", type=int, default=0, help="simulations for B (default: --sims)")
     p.add_argument("--opening-moves", type=int, default=2)
     p.add_argument("--size", type=int, default=0, help="board size (needed when no checkpoint is involved)")
+    p.add_argument("--game", default="hex", choices=["hex", "checkers"],
+                   help="game when no checkpoint is involved (rollout vs random)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="auto")
     p.set_defaults(func=_cmd_arena)

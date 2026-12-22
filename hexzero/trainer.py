@@ -23,13 +23,29 @@ class LossTerms:
     target_entropy: torch.Tensor
 
 
+def illegal_moves(game: str, planes: torch.Tensor) -> torch.Tensor | None:
+    """Actions that cannot be legal in the (canonical) positions ``planes``; they are left out of the
+    policy. Hex: occupied cells. Checkers: squares without an own piece, and backward moves of men
+    (the exact legal moves depend on captures elsewhere; the targets put no weight on the others)."""
+    if game == "hex":
+        return (planes[:, 0] + planes[:, 1]).flatten(1) > 0
+    if game == "checkers":
+        men, kings = planes[:, 0].flatten(1) > 0, planes[:, 1].flatten(1) > 0
+        forward, backward = ~(men | kings), ~kings
+        # kinds: step / jump x directions up-left, up-right, down-left, down-right (canonical: up)
+        return torch.cat([forward, forward, backward, backward] * 2, dim=1)
+    return None
+
+
 def compute_loss(model: HexNet, planes: torch.Tensor, target_pi: torch.Tensor, target_v: torch.Tensor,
-                 value_weight: float = 1.0) -> LossTerms:
-    """Soft-target cross-entropy for the policy (illegal moves masked) + MSE for the value."""
+                 value_weight: float = 1.0, game: str = "hex") -> LossTerms:
+    """Soft-target cross-entropy for the policy (impossible moves masked) + MSE for the value."""
     x = build_input(planes)
     logits, value = model(x)
-    occupied = (planes[:, 0] + planes[:, 1]).flatten(1) > 0
-    logits = logits.float().masked_fill(occupied, -1e9)
+    logits = logits.float()
+    illegal = illegal_moves(game, planes)
+    if illegal is not None:
+        logits = logits.masked_fill(illegal, -1e9)
     log_p = F.log_softmax(logits, dim=1)
     policy_loss = -(target_pi * log_p).sum(dim=1).mean()
     value_loss = F.mse_loss(value.float(), target_v)
@@ -46,8 +62,10 @@ class NonFiniteLoss(RuntimeError):
 
 
 class Trainer:
-    def __init__(self, model: HexNet, cfg: TrainConfig, device: torch.device, total_steps_hint: int):
+    def __init__(self, model: HexNet, cfg: TrainConfig, device: torch.device, total_steps_hint: int,
+                 game: str = "hex"):
         self.model = model
+        self.game = game
         self.cfg = cfg
         self.device = device
         self.step = 0
@@ -87,7 +105,7 @@ class Trainer:
             amp = (torch.autocast(self.device.type, dtype=self.amp_dtype) if self.amp_dtype is not None
                    else contextlib.nullcontext())
             with amp:
-                terms = compute_loss(self.model, planes, pi, v, self.cfg.value_loss_weight)
+                terms = compute_loss(self.model, planes, pi, v, self.cfg.value_loss_weight, self.game)
             self.optimizer.zero_grad(set_to_none=True)
             terms.total.backward()
             grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(),

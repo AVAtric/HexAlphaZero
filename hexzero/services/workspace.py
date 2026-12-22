@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..games import game_of, get_game
 from ..pipeline import STATUS_FILE, STOP_FILE, TEMPLATE_FILE, write_json_atomic
 from ..utils import load_checkpoint
 from .common import ServiceError, console_errors, jsonable, pid_alive, read_json, read_jsonl, tail_lines
@@ -93,6 +94,7 @@ class Workspace:
             evals = [m for m in metrics if "eval/vs_best_score" in m]
             out.append(jsonable({
                 "name": run.name,
+                "game": game_of(cfg),
                 "board_size": cfg.get("game", {}).get("board_size"),
                 "iterations": cfg.get("train", {}).get("iterations"),
                 "completed": (last.get("iteration", -1) + 1) if last else 0,
@@ -214,7 +216,7 @@ class Workspace:
         if cached is None or cached[0] != mtime:
             try:
                 ckpt = load_checkpoint(path, "cpu")
-                meta = {"iteration": ckpt.get("iteration"),
+                meta = {"iteration": ckpt.get("iteration"), "game": game_of(ckpt.get("config")),
                         "board_size": ckpt.get("config", {}).get("game", {}).get("board_size"),
                         "model": ckpt.get("model_config")}
             except Exception as exc:
@@ -244,6 +246,7 @@ class Workspace:
             data = read_json(p, {}) or {}
             games = data.get("games", [])
             out.append({"path": self.rel(p), "name": p.stem, "kind": data.get("kind", "?"),
+                        "game": data.get("game") or "hex",
                         "iteration": data.get("iteration"), "board_size": data.get("board_size"),
                         "count": len(games), "title": data.get("title", p.stem),
                         "modified": p.stat().st_mtime})
@@ -265,19 +268,22 @@ class Workspace:
             raise ServiceError("game file not found", 404)
         return read_json(path, {}) or {}
 
-    def save_games(self, kind: str, title: str, board_size: int, games: list[dict], extra: dict | None = None) -> str:
+    def save_games(self, kind: str, title: str, board_size: int, games: list[dict], extra: dict | None = None,
+                   game: str = "hex") -> str:
         self.saved_games_dir.mkdir(exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         path = self.saved_games_dir / f"{kind}_{stamp}_{uuid.uuid4().hex[:4]}.json"
-        write_json_atomic(path, {"kind": kind, "title": title, "board_size": board_size,
+        write_json_atomic(path, {"kind": kind, "title": title, "game": game, "board_size": board_size,
                                  "created": time.time(), "games": games, **(extra or {})})
         return self.rel(path)
 
 
 
 def opening_statistics(ws: Workspace, run_name: str, last_iterations: int = 0) -> dict:
-    """First-move frequencies and win rates from the stored self-play games of a run."""
+    """First-move frequencies and win rates from the stored self-play games of a run (per action of the
+    game: the cell in Hex, the move in Checkers). A draw counts half a win."""
     run = ws.run_dir(run_name)
+    game = get_game(game_of(read_json(run / "config.json", {})))
     files = sorted((run / "games").glob("selfplay_iter_*.json"))
     if last_iterations > 0:
         files = files[-last_iterations:]
@@ -291,7 +297,7 @@ def opening_statistics(ws: Workspace, run_name: str, last_iterations: int = 0) -
         if size is None:
             continue
         if counts is None:
-            counts, wins = np.zeros(size * size), np.zeros(size * size)
+            counts, wins = np.zeros(game.num_actions(size)), np.zeros(game.num_actions(size))
         games = data.get("games", [])
         if games:
             lengths_by_iter.append({"iteration": data.get("iteration"),
@@ -301,14 +307,14 @@ def opening_statistics(ws: Workspace, run_name: str, last_iterations: int = 0) -
                 continue
             first = g["moves"][0]
             counts[first] += 1
-            wins[first] += g["winner"] == 1
+            wins[first] += 1.0 if g["winner"] == 1 else 0.5 if g["winner"] == 0 else 0.0
             total += 1
             first_wins += g["winner"] == 1
     if counts is None:
-        return {"board_size": None, "games": 0}
+        return {"board_size": None, "games": 0, "game": game.name}
     with np.errstate(invalid="ignore", divide="ignore"):
         rate = np.where(counts > 0, wins / np.maximum(counts, 1), np.nan)
-    return jsonable({"board_size": size, "games": total, "files": len(files),
+    return jsonable({"board_size": size, "game": game.name, "games": total, "files": len(files),
                       "first_move_share": [float(c / max(total, 1)) for c in counts],
                       "first_move_winrate": [None if math.isnan(x) else float(x) for x in rate],
                       "first_player_winrate": first_wins / max(total, 1),

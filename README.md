@@ -5,7 +5,7 @@
 <h1 align="center">HexAlphaZero</h1>
 
 <p align="center">
-  <b>Build your own AI for the board game <a href="https://en.wikipedia.org/wiki/Hex_(board_game)">Hex</a>, the way AlphaZero learned Go and chess.</b><br>
+  <b>Build your own AI for the board games <a href="https://en.wikipedia.org/wiki/Hex_(board_game)">Hex</a> and <a href="https://en.wikipedia.org/wiki/English_draughts">Checkers</a>, the way AlphaZero learned Go and chess.</b><br>
   It learns only by playing against itself: no human games, no hand-written strategy.
 </p>
 
@@ -35,10 +35,13 @@
 |---|---|---|
 | Play against the included 7x7 network right after the download, or let two agents play each other. **Hint** suggests a move, and **Show what the agent thinks** colours the board by what the AI is considering. | A wizard asks four questions (goal, board size, time, device), chooses every setting and estimates the training time on your computer. Training runs in the background and can be stopped and resumed at any time. | The Training page explains progress in plain words. **Expert mode** adds a control room that shows how the AI decides: its first intuition, what its search found and the lines it expects. |
 
+- **Two games**: Hex on any board from 3x3 to 19x19 and Checkers (English draughts) on 6x6, 8x8 and
+  10x10. The game is chosen at the top left of the window; every page then shows the runs, networks,
+  templates and games of that game.
 - **No programming or AI knowledge needed**: a guide on the Overview page leads from the first template to the first game against your own agent.
 - **Learns from its own use**: every run teaches the software how fast your computer is and which settings learn faster. Only statistically certain findings change templates, and every change can be reverted.
 - **Everything included**: native desktop app for Windows, macOS and Linux (no Python, no browser), Arena matches and tournaments with Elo ratings, game review with mistake detection, opening statistics, and a complete command line.
-- **A real AlphaZero**: self-play with a batched Monte-Carlo tree search (PUCT), a residual network for any board size, evaluation against the previous best network and a fixed search engine.
+- **A real AlphaZero**: self-play with a batched Monte-Carlo tree search (PUCT), a residual network for any board size, evaluation against the previous best network and a fixed search engine. Multi-jumps, draws and compulsory captures of Checkers are handled by the same search.
 
 ## Download
 
@@ -80,10 +83,11 @@ chooses another one).
 
 ## Your first agent in three steps
 
-Start HexAlphaZero. The **Overview** page shows these three steps and marks the next one.
+Start HexAlphaZero and choose the game at the top left (Hex or Checkers). The **Overview** page shows
+these three steps and marks the next one.
 
 1. **Plan your agent.** Click **Open the wizard** and answer four questions: what you want (a quick
-   test, a good agent, or as strong as possible), the board size (7x7 is a good start), how long the
+   test, a good agent, or as strong as possible), the board size (Hex 7x7 or Checkers 6x6 are good starts), how long the
    computer may train, and on which device. The wizard chooses and explains all settings and estimates
    the training time.
 2. **Train it.** Press **Start training**. The **Training** page shows the progress and says in plain
@@ -101,7 +105,8 @@ The [wiki](https://github.com/AVAtric/HexAlphaZero/wiki) explains every part in 
 
 | Page | Contents |
 |---|---|
-| [The window](https://github.com/AVAtric/HexAlphaZero/wiki/The-Window) | Every page, Expert mode and the control room, Settings, disk space, log files. |
+| [The window](https://github.com/AVAtric/HexAlphaZero/wiki/The-Window) | Every page, the game switch, Expert mode and the control room, Settings, disk space, log files. |
+| [Checkers](https://github.com/AVAtric/HexAlphaZero/wiki/Checkers) | The rules as played here, the notation, how moves are entered, and how the network sees the board. |
 | [Command line](https://github.com/AVAtric/HexAlphaZero/wiki/Command-Line) | `train`, `runs`, `stop`, `clean`, `delete`, `templates`, `insights`, `play`, `arena`, `plot`, and the project folder. |
 | [Templates and learning](https://github.com/AVAtric/HexAlphaZero/wiki/Templates-and-Learning) | Templates, the wizard, time estimates, the most important settings, and how the software learns from its runs. |
 | [Installation from source](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source) | Python 3.14 with conda, venv or uv; NVIDIA GPUs; running the tests. |

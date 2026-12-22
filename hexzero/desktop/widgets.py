@@ -806,6 +806,13 @@ def labelled(parent: tk.Misc, text: str, widget_factory: Callable[[tk.Misc], tk.
     return widget
 
 
+def size_box(parent: tk.Misc, var: tk.Variable, sizes: Sequence[int], width: int = 5) -> ttk.Spinbox:
+    """A spin box of the board sizes of a game (a range, or a few values such as 6, 8, 10)."""
+    if list(sizes) == list(range(sizes[0], sizes[-1] + 1)):
+        return spin(parent, var, sizes[0], sizes[-1], width=width)
+    return ttk.Spinbox(parent, values=[str(s) for s in sizes], textvariable=var, width=width, wrap=False)
+
+
 def spin(parent: tk.Misc, var: tk.Variable, lo: float, hi: float, step: float = 1, width: int = 8) -> ttk.Spinbox:
     return ttk.Spinbox(parent, textvariable=var, from_=lo, to=hi, increment=step, width=width)
 

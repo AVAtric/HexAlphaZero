@@ -22,7 +22,7 @@ from .fileio import replace_file
 
 TEMPLATES_DIR = "templates"
 LEGACY_DIR = "configs"                # name of the folder before version 0.3
-BASE_TEMPLATES = ("smoke", "hex7", "hex9", "hex11")
+BASE_TEMPLATES = ("smoke", "hex7", "hex9", "hex11", "checkers6", "checkers8")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
 
 
@@ -45,9 +45,12 @@ SCHEMA: dict[str, dict] = {
     "device": _f("Training device", "Where the network is trained. 'auto' picks an NVIDIA GPU (cuda), "
                  "then the Apple GPU (mps), then the CPU. Self-play uses CPU worker processes unless the "
                  "device is cuda.", "basic", choices=["auto", "cpu", "mps", "cuda"]),
-    "game.board_size": _f("Board size", "Hex board size (n x n). Training cost grows steeply with the "
-                          "size: 5 learns in minutes, 7 in an hour or two, 9 and larger need a GPU and "
-                          "much longer.", "basic", min=3, max=19, unit="cells"),
+    "game.name": _f("Game", "The game the agent learns: Hex or Checkers (English draughts). Fixed for "
+                    "a run.", "basic", choices=["hex", "checkers"]),
+    "game.board_size": _f("Board size", "Board size (n x n). Hex: 3 to 19; training cost grows steeply "
+                          "with the size: 5 learns in minutes, 7 in an hour or two, 9 and larger need a "
+                          "GPU and much longer. Checkers: 6, 8 (the standard board) or 10.", "basic",
+                          min=3, max=19, unit="cells"),
     "model.blocks": _f("Residual blocks", "Depth of the network. More blocks can represent stronger play "
                        "but every position costs more to evaluate.", "basic", min=1, max=40),
     "model.channels": _f("Channels", "Width of the network (filters per layer). Cost grows with the "
@@ -78,6 +81,8 @@ SCHEMA: dict[str, dict] = {
     "model.policy_channels": _f("Policy head channels", "Width of the policy head.", min=1, max=512),
     "model.value_channels": _f("Value head channels", "Width of the value head.", min=1, max=512),
     "model.value_hidden": _f("Value hidden units", "Hidden units of the value head.", min=1, max=4096),
+    "model.input_planes": _f("Input planes", "Set from the game.", "derived"),
+    "model.policy_planes": _f("Policy planes", "Set from the game.", "derived"),
     "mcts.fast_simulations": _f("Fast simulations", "Budget of a fast search (playout-cap randomisation): "
                                 "cheap moves that are played but not used as training data.", min=1, max=5000),
     "mcts.full_search_prob": _f("Full search probability", "Share of moves searched with the full budget; "
@@ -187,6 +192,8 @@ def schema() -> list[dict]:
     defaults = flatten(Config().to_dict())
     out = []
     for key, info in SCHEMA.items():
+        if info["level"] == "derived":  # follows from other values, not edited
+            continue
         default = defaults[key]
         kind = info.get("type") or ("choice" if "choices" in info else
                                     "bool" if isinstance(default, bool) else
@@ -291,7 +298,7 @@ class TemplateStore:
             return {**info, "error": f"{type(exc).__name__}: {exc}"}
         meta = data.get(META_SECTION, {}) if isinstance(data.get(META_SECTION), dict) else {}
         header = [ln[1:].strip() for ln in text.splitlines()[:3] if ln.startswith("#")]
-        return {**info, "values": cfg.to_dict(), "text": text,
+        return {**info, "values": cfg.to_dict(), "text": text, "game": cfg.game.name,
                 "description": meta.get("description") or " ".join(header),
                 "adaptive": bool(meta.get("adaptive", False)) and not info["read_only"],
                 "wizard": meta.get("wizard"), "copied_from": meta.get("copied_from"),

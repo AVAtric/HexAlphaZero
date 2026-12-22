@@ -7,10 +7,10 @@ from tkinter import ttk
 
 from .. import theme
 from ..theme import px
-from ..widgets import BarChart, ScrollFrame, WrapLabel, card, int_of, labelled, page_header, pct, spin
+from ..widgets import BarChart, ScrollFrame, WrapLabel, card, int_of, labelled, page_header, pct, size_box, spin
 from ..app import Page
 from ...services import RANDOM, ROLLOUT
-from .common import PlayerChoice, clamp_size
+from .common import PlayerChoice, of_game
 
 STATE_STYLE = {"running": "AccentBold.TLabel", "finished": "GoodBold.TLabel", "stopped": "WarnBold.TLabel",
                "error": "BadBold.TLabel"}
@@ -34,8 +34,9 @@ class ArenaPage(Page):
         body = scroll.body
         body.columnconfigure(0, weight=1)
         body.columnconfigure(1, weight=1)
-        page_header(body, "Arena", "Let networks play each other to measure their strength. Each pair plays both colours; "
-                    "the games are saved for Game review.").grid(row=0, column=0, columnspan=2, sticky="w",
+        page_header(body, "Arena", f"Let {self.view.title} networks play each other to measure their strength. Each pair "
+                    "plays both colours; the games are saved for Game review."
+                    + (" A draw counts half a point." if self.view.spec.draws else "")).grid(row=0, column=0, columnspan=2, sticky="w",
                                                                  padx=px(18), pady=(px(16), px(12)))
         self._build_match(body)
         self._build_tournament(body)
@@ -48,19 +49,27 @@ class ArenaPage(Page):
     def _build_match(self, body) -> None:
         box = card(body, "Match")
         box.grid(row=1, column=0, sticky="nsew", padx=(px(18), px(7)), pady=(0, px(14)))
-        self.a = labelled(box, "Player A", lambda p: PlayerChoice(p, rollout=True, random=True, on_change=self._fit_match))
+        game = self.view.name
+        self.a = labelled(box, "Player A", lambda p: PlayerChoice(p, rollout=True, random=True, on_change=self._fit_match,
+                                                                  game=game))
         self.a.box.pack(fill="x", pady=(0, px(6)))
-        self.b = labelled(box, "Player B", lambda p: PlayerChoice(p, rollout=True, random=True, on_change=self._fit_match))
+        self.b = labelled(box, "Player B", lambda p: PlayerChoice(p, rollout=True, random=True, on_change=self._fit_match,
+                                                                  game=game))
         self.b.box.pack(fill="x", pady=(0, px(6)))
         grid = ttk.Frame(box)
         grid.pack(fill="x")
         self.m_vars = {k: tk.StringVar(value=v) for k, v in
-                       (("size", "7"), ("games", "20"), ("sims_a", "200"), ("sims_b", "200"), ("open", "2"))}
+                       (("size", str(self.view.spec.default_size)), ("games", "20"), ("sims_a", "200"), ("sims_b", "200"),
+                        ("open", "2"))}
+        sizes = self.view.spec.sizes
+        first = self.view.player(1)
         for i, (key, label, lo, hi, step, tip) in enumerate((
-                ("size", "Board size", 3, 19, 1, None), ("games", "Games", 2, 1000, 2, "An even number: both play X equally often."),
+                ("size", "Board size", sizes[0], sizes[-1], 1, None),
+                ("games", "Games", 2, 1000, 2, f"An even number: both play {first} equally often."),
                 ("sims_a", "Sims A", 0, 20000, 50, None), ("sims_b", "Sims B", 0, 20000, 50, None),
                 ("open", "Random opening moves", 0, 10, 1, "Random first moves make the games differ."))):
-            w = labelled(grid, label, lambda p, k=key, lo=lo, hi=hi, st=step: spin(p, self.m_vars[k], lo, hi, st, width=7), tip)
+            w = labelled(grid, label, lambda p, k=key, lo=lo, hi=hi, st=step: (
+                size_box(p, self.m_vars[k], sizes, width=7) if k == "size" else spin(p, self.m_vars[k], lo, hi, st, width=7)), tip)
             w.box.grid(row=i // 3, column=i % 3, sticky="ew", padx=(0, px(8)), pady=px(3))
         row = ttk.Frame(box)
         row.pack(fill="x", pady=(px(10), 0))
@@ -84,10 +93,13 @@ class ArenaPage(Page):
         self.player_specs: list[str] = []
         grid = ttk.Frame(box)
         grid.pack(fill="x")
-        self.t_vars = {k: tk.StringVar(value=v) for k, v in (("size", "7"), ("games", "10"), ("sims", "200"), ("open", "2"))}
+        sizes = self.view.spec.sizes
+        self.t_vars = {k: tk.StringVar(value=v) for k, v in (("size", str(self.view.spec.default_size)), ("games", "10"),
+                                                              ("sims", "200"), ("open", "2"))}
         for i, (key, label, lo, hi, step) in enumerate((("size", "Board size", 3, 19, 1), ("games", "Games per pair", 2, 500, 2),
                                                         ("sims", "Simulations", 0, 20000, 50), ("open", "Random opening moves", 0, 10, 1))):
-            w = labelled(grid, label, lambda p, k=key, lo=lo, hi=hi, st=step: spin(p, self.t_vars[k], lo, hi, st, width=7))
+            w = labelled(grid, label, lambda p, k=key, lo=lo, hi=hi, st=step: (
+                size_box(p, self.t_vars[k], sizes, width=7) if k == "size" else spin(p, self.t_vars[k], lo, hi, st, width=7)))
             w.box.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0, px(8)), pady=px(3))
         ttk.Button(box, text="Start tournament", style="Accent.TButton", command=self._start_tournament).pack(anchor="w", pady=(px(10), 0))
 
@@ -107,7 +119,7 @@ class ArenaPage(Page):
     def _fill_players(self, checkpoints) -> None:
         chosen = set(self._selected_players())
         options = [(c["path"], f"{c['label']} ({c['board_size']}x{c['board_size']})", c["board_size"])
-                   for c in checkpoints if not c.get("error")] + [(ROLLOUT, "MCTS rollout", None), (RANDOM, "Random", None)]
+                   for c in of_game(checkpoints, self.view.name) if not c.get("error")] + [(ROLLOUT, "MCTS rollout", None), (RANDOM, "Random", None)]
         self._player_sizes = {spec: size for spec, _, size in options}
         self.player_specs = [spec for spec, _, _ in options]
         self.players.delete(0, "end")
@@ -133,20 +145,23 @@ class ArenaPage(Page):
     def _start_match(self) -> None:
         v = self.m_vars
         args = (self.a.get_spec(), self.b.get_spec(), int_of(v["games"], 20, 2, 1000), int_of(v["sims_a"], 200, 0),
-                int_of(v["sims_b"], 200, 0), clamp_size(v["size"].get()), int_of(v["open"], 2, 0, 10), int(time.time()) % 100000)
+                int_of(v["sims_b"], 200, 0), self.view.clamp_size(v["size"].get()), int_of(v["open"], 2, 0, 10),
+                int(time.time()) % 100000, self.view.name)
         self.app.tasks.run(lambda: self.s.jobs.start_match(*args),
                            lambda r: (self.app.notify("Match started.", "ok"), self.tick()))
 
     def _start_tournament(self) -> None:
         players = self._selected_players()
         v = self.t_vars
-        args = (players, int_of(v["games"], 10, 2, 500), int_of(v["sims"], 200, 0), clamp_size(v["size"].get()),
-                int_of(v["open"], 2, 0, 10), int(time.time()) % 100000)
+        args = (players, int_of(v["games"], 10, 2, 500), int_of(v["sims"], 200, 0), self.view.clamp_size(v["size"].get()),
+                int_of(v["open"], 2, 0, 10), int(time.time()) % 100000, self.view.name)
         self.app.tasks.run(lambda: self.s.jobs.start_tournament(*args),
                            lambda r: (self.app.notify("Tournament started.", "ok"), self.tick()))
 
     def tick(self):
-        self.app.tasks.run(self.s.jobs.list, self._render_jobs, key="arena-jobs")
+        game = self.view.name
+        self.app.tasks.run(lambda: [j for j in self.s.jobs.list() if j["params"].get("game", "hex") == game],
+                           self._render_jobs, key="arena-jobs")
 
     # ------------------------------------------------------------ jobs
     def _render_jobs(self, jobs: list[dict]) -> None:
@@ -201,13 +216,16 @@ class ArenaPage(Page):
             w["review"].configure(command=lambda f=r["file"]: self.app.show("review", file=f))
             w["review"].pack(side="right", padx=px(6))
         sims = lambda spec, n: "" if spec == RANDOM else f" ({n} sims)"  # noqa: E731
+        first = self.view.player(1)
         if j["kind"] == "match":
             w["sub"].configure(text=f"{p['label_a']}{sims(p['a'], p['sims_a'])} vs {p['label_b']}{sims(p['b'], p['sims_b'])}, "
                                     f"{p['size']}x{p['size']}, {p['games']} games")
             if r.get("games"):
-                w["result"].configure(text=f"{r['wins']} - {r['losses']}   score {pct(r['score'])}   Elo difference {elo(r['elo'])} "
+                draws = f" - {r['draws']} draws" if r.get("draws") else ""
+                w["result"].configure(text=f"{r['wins']} - {r['losses']}{draws}   score {pct(r['score'])}   "
+                                           f"Elo difference {elo(r['elo'])} "
                                            f"(95% range {elo(r['elo_low'])} to {elo(r['elo_high'])})   "
-                                           f"A won {r['wins_as_first']} of {r['games_as_first']} games as X")
+                                           f"A won {r['wins_as_first']} of {r['games_as_first']} games as {first}")
         else:
             w["sub"].configure(text=f"{len(p['labels'])} players, {p['games_per_pair']} games per pair, {p['sims']} sims"
                                     + (f" - now: {j['message']}" if j.get("message") else ""))

@@ -10,12 +10,11 @@ from typing import Any
 import numpy as np
 
 from ..arena import Player
-from ..config import MCTSConfig, ModelConfig, config_from_dict
+from ..config import MCTSConfig
 from ..evaluator import NeuralEvaluator, RolloutEvaluator
-from ..game import HexState
+from ..games import get_game
 from ..mcts import MCTS
-from ..network import HexNet
-from ..utils import load_checkpoint
+from ..utils import model_from_checkpoint
 from .common import RANDOM, ROLLOUT, ServiceError, check_device
 from .workspace import Workspace
 
@@ -48,11 +47,7 @@ class ModelCache:
             if hit is not None and hit[0] == mtime:
                 self._models.move_to_end(rel)
                 return hit[1], hit[2], hit[3]
-        ckpt = load_checkpoint(path, "cpu")
-        model = HexNet(ModelConfig(**ckpt["model_config"]))
-        model.load_state_dict(ckpt["model"])
-        model.to(self.device).eval()
-        cfg = config_from_dict(ckpt["config"])
+        model, cfg, _ = model_from_checkpoint(path, self.device)
         entry = (mtime, NeuralEvaluator(model, self.device, 100_000), cfg, threading.Lock())
         if not keep:
             return entry[1], entry[2], entry[3]
@@ -102,14 +97,20 @@ def _snapshot(tree, simulations: int) -> dict:
             "top": [{"move": int(root.actions[i]), "share": float(root.N[i] / total)} for i in order]}
 
 
-def replay(size: int, moves: list[int]) -> HexState:
-    state = HexState(size)
-    for m in moves:
-        try:
-            state.play(int(m))
-        except ValueError as exc:
-            raise ServiceError(str(exc)) from exc
-    return state
+def replay(size: int, moves: list[int], game: str = "hex"):
+    try:
+        return get_game(game).replay(moves, size)
+    except ValueError as exc:
+        raise ServiceError(str(exc)) from exc
+
+
+def check_network(cfg, game: str, size: int, what: str = "this network") -> None:
+    """Refuse a network of another game or board size (it cannot play the position)."""
+    if cfg.game.name != game:
+        raise ServiceError(f"{what} plays {get_game(cfg.game.name).title}, not {get_game(game).title}")
+    if cfg.game.board_size != size:
+        raise ServiceError(f"{what} was trained on {cfg.game.board_size}x{cfg.game.board_size}; "
+                           f"the board is {size}x{size}")
 
 
 class Analyzer:
@@ -133,20 +134,22 @@ class Analyzer:
 
     def analyse(self, player: str, size: int, moves: list[int], simulations: int,
                 seed: int | None = None, board: list[int] | None = None, to_play: int | None = None,
-                detail: bool = False) -> dict:
+                detail: bool = False, game: str = "hex") -> dict:
         """Search a position given by ``moves`` (or by ``board`` + ``to_play``).
         ``simulations == 0`` returns the raw network output only. ``detail`` adds how the search
         developed (``trace``), the best continuation of each candidate move (``lines``) and the size
         of the search tree (``tree``): the data of the control room view."""
+        spec = get_game(game)
         if board is not None:
-            if len(board) != size * size or any(v not in (-1, 0, 1) for v in board):
-                raise ServiceError("board must contain size*size values from {-1, 0, 1}")
             if to_play not in (None, 1, -1):
                 raise ServiceError("to_play must be 1 or -1")
-            state = HexState.from_board(np.asarray(board).reshape(size, size), to_play)
+            try:
+                state = spec.from_board(board, size, to_play)
+            except ValueError as exc:
+                raise ServiceError(str(exc)) from exc
         else:
-            state = replay(size, moves)
-        n2 = size * size
+            state = replay(size, moves, game)
+        n_actions = state.num_actions
         result: dict[str, Any] = {"to_play": state.to_play, "winner": state.winner,
                                   "num_moves": state.num_moves}
         if state.is_terminal():
@@ -162,16 +165,14 @@ class Analyzer:
         else:
             raw_key = None
             if simulations <= 0:
-                raw_key = (player, self.models.mtime(player), self.models.device, size, tuple(moves),
+                raw_key = (player, self.models.mtime(player), self.models.device, game, size, tuple(moves),
                            None if board is None else tuple(board), to_play)
                 with self._raw_lock:
                     if raw_key in self._raw:
                         self._raw.move_to_end(raw_key)
                         return dict(self._raw[raw_key])
             evaluator, cfg, lock = self.models.get(player, keep=simulations > 0)
-            if cfg.game.board_size != size:
-                raise ServiceError(f"this network was trained on {cfg.game.board_size}x{cfg.game.board_size}; "
-                                   f"the board is {size}x{size}")
+            check_network(cfg, game, size)
             mcts_cfg = cfg.mcts
         mcts_cfg = MCTSConfig(**{**vars(mcts_cfg), "dirichlet_epsilon": 0.0, "reuse_tree": False})
         t0 = time.perf_counter()
@@ -200,8 +201,8 @@ class Analyzer:
             else:
                 tree.search(evaluator, simulations)
         root = tree.root
-        visits = np.zeros(n2)
-        q = np.full(n2, np.nan)
+        visits = np.zeros(n_actions)
+        q = np.full(n_actions, np.nan)
         visits[root.actions] = root.N
         with np.errstate(invalid="ignore", divide="ignore"):
             q[root.actions] = np.where(root.N > 0, root.W / np.maximum(root.N, 1e-9), np.nan)
@@ -230,7 +231,7 @@ class Analyzer:
                                for i in order[:4] if root.N[i] > 0]
         return result
 
-    def player(self, spec: str, simulations: int, size: int) -> tuple[Player, MCTSConfig | None]:
+    def player(self, spec: str, simulations: int, size: int, game: str = "hex") -> tuple[Player, MCTSConfig | None]:
         if spec == RANDOM:
             return Player(RANDOM, None, 0), None
         if spec == ROLLOUT:
@@ -239,13 +240,7 @@ class Analyzer:
         if not path.exists():
             raise ServiceError(f"checkpoint {spec!r} not found", 404)
         # a private evaluator per job: matches run in their own thread
-        ckpt = load_checkpoint(path, "cpu")
-        model = HexNet(ModelConfig(**ckpt["model_config"]))
-        model.load_state_dict(ckpt["model"])
         device = self.device
-        model.to(device).eval()
-        cfg = config_from_dict(ckpt["config"])
-        if cfg.game.board_size != size:
-            raise ServiceError(f"{spec} was trained on {cfg.game.board_size}x{cfg.game.board_size}, "
-                               f"the match is {size}x{size}")
+        model, cfg, _ = model_from_checkpoint(path, device)
+        check_network(cfg, game, size, spec)
         return Player(spec, NeuralEvaluator(model, device, 100_000), simulations), cfg.mcts

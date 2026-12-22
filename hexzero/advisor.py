@@ -9,8 +9,9 @@ import math
 import os
 
 from .config import Config, config_from_dict, validate
-from .learning import (COMPETENCE, PRIOR, REF_COST, _resolved, avg_sims, changes_for, eval_units, linear_time,
-                       near_value, net_cost)
+from .games import game_of, get_game
+from .learning import (COMPETENCE, PRIOR, REF_COST, _resolved, avg_sims, board_text, changes_for, dirichlet_alpha,
+                       eval_units, linear_time, near_value, net_cost, prior_length_ratio, size_key)
 from .templates import flatten, unflatten
 
 
@@ -38,7 +39,8 @@ def estimate(values: dict, knowledge: dict) -> dict:
     cost = net_cost(values)
     device = _resolved(values.get("device", "auto"))
     workers = _workers(values, device)
-    ratio = speed["length_ratio"]["by_size"].get(str(n), PRIOR["length_ratio"])  # game length depends on the size
+    # game length depends on the game and the size
+    ratio = speed["length_ratio"]["by_size"].get(size_key(values), prior_length_ratio(game_of(values)))
     length = max(1.0, ratio * n * n)
     sp, t, ev = values["selfplay"], values["train"], values["eval"]
     pps, _ = near_value(speed["positions_per_sim"], avg_sims(values), 2.0)
@@ -98,6 +100,7 @@ def check(values: dict, knowledge: dict, est: dict | None = None) -> list[dict]:
     flat = flatten(values)
     out: list[dict] = []
     n = flat["game.board_size"]
+    game = flat.get("game.name") or "hex"
     samples = est["samples_per_iteration"]
 
     def add(severity: str, message: str, fix: dict | None = None, source: str = "check", id: str = ""):
@@ -131,17 +134,18 @@ def check(values: dict, knowledge: dict, est: dict | None = None) -> list[dict]:
         every = max(1, flat["train.iterations"] // 5)
         add("tip", f"Only {flat['train.iterations'] // flat['eval.every']} evaluation(s) in {flat['train.iterations']} "
                    "iterations: the progress charts will have few points.", {"eval.every": every}, id="eval-rare")
-    alpha = 10 / (0.75 * n * n)
+    alpha = dirichlet_alpha(game, n)
     if not alpha / 3 <= flat["mcts.dirichlet_alpha"] <= alpha * 3:
         add("tip", f"Dirichlet alpha {flat['mcts.dirichlet_alpha']} is far from the usual ~10 / legal moves "
-                   f"(~{alpha:.2f} on {n}x{n}).", {"mcts.dirichlet_alpha": round(alpha, 2)}, id="alpha")
+                   f"(~{alpha:.2f} for {board_text(game, n)}).", {"mcts.dirichlet_alpha": round(alpha, 2)}, id="alpha")
     total_steps = est["steps_per_iteration"] * flat["train.iterations"]
     if flat["train.warmup_steps"] > total_steps / 2:
         add("tip", "The learning-rate warm-up is longer than half of all training steps.",
             {"train.warmup_steps": max(1, total_steps // 20)}, id="warmup")
     hw = knowledge.get("hardware") or {}
-    if n >= 9 and not (hw.get("cuda") or hw.get("mps")):
-        add("warning", f"{n}x{n} without a GPU will train very slowly; 7x7 is a better start on a CPU.", id="gpu")
+    if n >= (9 if game == "hex" else 10) and not (hw.get("cuda") or hw.get("mps")):
+        better = "7x7" if game == "hex" else "6x6 or 8x8"
+        add("warning", f"{n}x{n} without a GPU will train very slowly; {better} is a better start on a CPU.", id="gpu")
     if est["total_hours"] > 48:
         add("tip", f"About {est['total_hours'] / 24:.1f} days of training. Runs can be stopped and resumed "
                    "at any time.", id="long")
@@ -175,9 +179,9 @@ def wizard(answers: dict, knowledge: dict) -> dict:
     goal = answers.get("goal", "casual")
     if goal not in GOALS:
         raise ValueError(f"goal must be one of {', '.join(GOALS)}")
-    n = int(answers.get("board_size", 7))
-    if not 3 <= n <= 19:
-        raise ValueError("board size must be between 3 and 19")
+    spec = get_game(answers.get("game"))
+    n = int(answers.get("board_size", spec.default_size))
+    spec.check_size(n)
     hours = float(answers.get("hours", 2.0))
     if not 0.02 <= hours <= 24 * 60:
         raise ValueError("time budget must be between 1 minute and 60 days")
@@ -185,7 +189,10 @@ def wizard(answers: dict, knowledge: dict) -> dict:
     hw = knowledge.get("hardware") or hardware()
     why: dict[str, str] = {}
 
-    blocks, ch, sims, fast, games, conc, batch, ev_sims, base_sims = next(p for size, p in PROFILES if n <= size)
+    # Checkers: the squares a piece can use are half the board, and the branching is small: the
+    # Hex profile of a board with about as many cells as dark squares fits
+    profile_size = n if spec.name == "hex" else {6: 5, 8: 7, 10: 9}[n]
+    blocks, ch, sims, fast, games, conc, batch, ev_sims, base_sims = next(p for size, p in PROFILES if profile_size <= size)
     if goal == "test":
         blocks, ch, sims, fast, games, conc, batch, ev_sims, base_sims = 2, 16, 32, 8, 24, 12, 64, 16, 32
         why["model.blocks"] = "A tiny network: the goal is to check the pipeline, not to play well."
@@ -198,16 +205,17 @@ def wizard(answers: dict, knowledge: dict) -> dict:
         why["model.blocks"] = (f"The full network for {n}x{n} ({blocks} blocks x {ch} channels): more capacity "
                                "for strong play, at a higher cost per move.")
     v = Config().to_dict()
-    name = answers.get("name") or f"hex{n}-{goal}"
+    name = answers.get("name") or f"{spec.name}{n}-{goal}"
     v["run_name"] = name
     v["device"] = device
     v["tensorboard"] = False
+    v["game"]["name"] = spec.name
     v["game"]["board_size"] = n
     v["model"].update(blocks=blocks, channels=ch)
-    v["mcts"].update(num_simulations=sims, fast_simulations=fast, dirichlet_alpha=round(10 / (0.75 * n * n), 2),
-                     leaf_batch_size=8 if n <= 7 else 16)
+    v["mcts"].update(num_simulations=sims, fast_simulations=fast, dirichlet_alpha=round(dirichlet_alpha(spec.name, n), 2),
+                     leaf_batch_size=8 if profile_size <= 7 else 16)
     v["selfplay"].update(games_per_iteration=games, concurrent_games=min(conc, games), num_workers=-1,
-                         temperature_moves=max(2, n + 1))
+                         temperature_moves=max(2, n + 1) if spec.name == "hex" else 2 * n)
     v["train"].update(batch_size=batch, iterations=1)
     v["eval"].update(games=10 if goal == "test" else 40, simulations=ev_sims, baseline_simulations=base_sims)
     why["mcts.num_simulations"] = (f"{sims} simulations per full search: enough for good training targets on "
@@ -268,17 +276,17 @@ def wizard(answers: dict, knowledge: dict) -> dict:
     if est["total_s"] > budget * 1.25 and goal != "test":
         notes.append(f"Even the minimum of {lo} iterations needs about {est['total_hours']:.1f} h, more than the "
                      f"budget of {hours:g} h. Choose a smaller board or allow more time.")
-    comp = knowledge.get("competence", {}).get(str(n))
+    comp = knowledge.get("competence", {}).get(size_key(values))
     if comp:
         best = min(comp, key=lambda c: c["seconds"])
-        notes.append(f"Learned from your runs: on {n}x{n} run '{best['run']}' beat the MCTS baseline in "
+        notes.append(f"Learned from your runs: on {board_text(spec.name, n)} run '{best['run']}' beat the MCTS baseline in "
                      f"{COMPETENCE:.0%} of the games after {best['iterations']} iterations "
                      f"({best['seconds'] / 60:.0f} min of training).")
     else:
-        notes.append(_expectation(n))
+        notes.append(_expectation(n) if spec.name == "hex" else _checkers_expectation(n))
     return {"values": values, "why": why, "estimate": est, "checks": check(values, knowledge, est),
             "learned": learned, "notes": notes, "name": name,
-            "description": answers.get("description") or f"{GOALS[goal].split(':')[0]} on {n}x{n}, "
+            "description": answers.get("description") or f"{GOALS[goal].split(':')[0]} on {board_text(spec.name, n)}, "
                                                           f"about {hours:g} h (created with the wizard)."}
 
 
@@ -291,3 +299,13 @@ def _expectation(n: int) -> str:
     if n <= 9:
         return "9x9 needs many hours; expect steady progress, measured by the evaluation chart."
     return "Boards of 11x11 and larger need a GPU and days of training to play well."
+
+
+def _checkers_expectation(n: int) -> str:
+    if n <= 6:
+        return ("6x6 checkers is small: the agent learns sound play within an hour on a CPU and the games "
+                "are often drawn between strong players.")
+    if n <= 8:
+        return ("8x8 checkers (the standard board) learns steadily for many hours; the first sensible "
+                "play (taking free pieces, crowning) appears within the first hour.")
+    return "10x10 needs a GPU and days of training to play well."

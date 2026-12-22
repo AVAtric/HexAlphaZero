@@ -35,6 +35,7 @@ from typing import Any
 
 import numpy as np
 
+from .games import game_of
 from .pipeline import STATUS_FILE, TEMPLATE_FILE, machine_id, write_json_atomic
 from .templates import flatten
 from .fileio import replace_file
@@ -65,8 +66,28 @@ PRIOR = {
 AB_PARAMS = ["train.lr", "mcts.num_simulations", "selfplay.games_per_iteration", "train.sample_reuse",
              "train.batch_size", "mcts.c_puct_init", "mcts.dirichlet_alpha", "mcts.full_search_prob",
              "train.replay_capacity", "mcts.fast_simulations"]
-AB_FIXED = ["game.board_size", "model.blocks", "model.channels", "eval.baseline", "eval.baseline_simulations",
+AB_FIXED = ["game.name", "game.board_size", "model.blocks", "model.channels", "eval.baseline", "eval.baseline_simulations",
             "eval.simulations", "eval.games"]
+
+
+def size_key(values: dict) -> str:
+    """Key of a game and board size in the knowledge (Hex keeps the plain size of older versions)."""
+    game, n = game_of(values), values["game"]["board_size"]
+    return str(n) if game == "hex" else f"{game}{n}"
+
+
+def prior_length_ratio(game: str) -> float:
+    """Average self-play game length / squares before any run measured it."""
+    return PRIOR["length_ratio"] if game == "hex" else 1.2
+
+
+def board_text(game: str, n: int) -> str:
+    return f"{n}x{n}" if game == "hex" else f"{game.capitalize()} {n}x{n}"
+
+
+def dirichlet_alpha(game: str, n: int) -> float:
+    """About 10 / legal moves: Hex has ~0.75 n^2 of them, Checkers about 8."""
+    return 10 / (0.75 * n * n) if game == "hex" else 1.0
 
 
 def net_cost(values: dict) -> float:
@@ -188,8 +209,9 @@ def summarize_run(run: Path) -> dict | None:
     flat = flatten(cfg)
     legacy_workers = status.get("selfplay_workers")
     out: dict[str, Any] = {
-        "name": run.name, "template": origin.get("template"), "board_size": n, "cost": cost, "sims": sims,
-        "values": {k: flat.get(k) for k in AB_PARAMS + AB_FIXED},
+        "name": run.name, "template": origin.get("template"), "game": game_of(cfg), "size_key": size_key(cfg),
+        "board_size": n, "cost": cost, "sims": sims,
+        "values": {**{k: flat.get(k) for k in AB_PARAMS + AB_FIXED}, "game.name": game_of(cfg)},
         "config_lr": cfg["train"]["lr"], "iterations": len(rows), "planned": cfg["train"]["iterations"],
         "machine": rows[-1].get("machine") or status.get("machine"), "selfplay": [], "train": [],
         "length_ratio": [], "positions_per_sim": [], "eval": [], "overhead": [], "divergences": [],
@@ -241,7 +263,7 @@ def summarize_run(run: Path) -> dict | None:
     total_eval = sum(eval_secs)
     out["eval_share"] = total_eval / elapsed if elapsed > 0 and len(eval_secs) >= 3 else None
     ev = cfg["eval"]
-    length = (_median(out["length_ratio"]) if out["length_ratio"] else PRIOR["length_ratio"]) * n * n
+    length = (_median(out["length_ratio"]) if out["length_ratio"] else prior_length_ratio(out["game"])) * n * n
     units = eval_units(ev["games"], length, ev["simulations"], ev["baseline_simulations"] if ev["baseline"] == "rollout" else 0,
                        n, cost)
     out["eval_cost"] = [s / units for s in eval_secs if s > 0] if units > 0 else []
@@ -370,13 +392,13 @@ def build_knowledge(runs: list[dict], here: str) -> dict:
     competence: dict[str, list] = {}
     for r in runs:
         if r["time_to_competence"] is not None and _same_machine(r["machine"], here):
-            competence.setdefault(str(r["board_size"]), []).append(
+            competence.setdefault(r["size_key"], []).append(
                 {"run": r["name"], "seconds": r["time_to_competence"], "iterations": r["iterations_to_competence"]})
     return {
         "machine": here, "updated": time.time(), "runs_analysed": len(runs),
         "iterations_analysed": sum(r["iterations"] for r in runs),
         "speed": speed, "insights": insights, "competence": competence,
-        "runs": [{k: r[k] for k in ("name", "template", "board_size", "iterations", "time_to_competence",
+        "runs": [{k: r[k] for k in ("name", "template", "game", "board_size", "iterations", "time_to_competence",
                                     "iterations_to_competence", "eval_share", "first_train_iteration")}
                  for r in runs],
     }
@@ -428,14 +450,14 @@ def _speed_model(runs: list[dict], here: str) -> dict:
     lengths: dict[str, list[float]] = {}
     for r in runs:
         if r["length_ratio"]:
-            lengths.setdefault(str(r["board_size"]), []).append(_median(r["length_ratio"]))
+            lengths.setdefault(r["size_key"], []).append(_median(r["length_ratio"]))
     all_len = [x for v in lengths.values() for x in v]
     pps = [(r["sims"], _median(r["positions_per_sim"])) for r in runs if r["positions_per_sim"]]
     ev = [(r["cost"], _median(r["eval_cost"])) for r in runs if _same_machine(r["machine"], here) and r["eval_cost"]]
     ov = [x for r in runs if _same_machine(r["machine"], here) for x in r["overhead"]]
     return {
         "selfplay": selfplay, "inprocess": inprocess, "train": train,
-        "length_ratio": {"value": _median(all_len) if all_len else PRIOR["length_ratio"],
+        "length_ratio": {"value": _median(all_len) if all_len else PRIOR["length_ratio"],  # Hex: the default
                          "by_size": {k: _median(v) for k, v in lengths.items()}, "samples": len(all_len),
                          "source": "measured" if all_len else "default",
                          "note": "average game length / cells" + (f" from {len(all_len)} run(s)" if all_len else " (default)")},
@@ -459,16 +481,17 @@ def _divergence_insights(runs: list[dict]) -> list[dict]:
     for r in runs:
         for d in r["divergences"]:
             lr = d.get("lr") or r["config_lr"]
-            key = (r["board_size"], round(r["cost"]))
+            key = (r["game"], r["board_size"], round(r["cost"]))
             if key not in worst or lr < worst[key][0]:
                 worst[key] = (lr, f"{r['name']} (iteration {d['iteration']})")
-    for (n, cost), (lr, where) in worst.items():
+    for (game, n, cost), (lr, where) in worst.items():
+        board = board_text(game, n)
         out.append(_insight(
-            f"divergence:{n}:{cost}:{lr:.3g}", "divergence", "certain",
-            f"Learning rate {lr:.2g} is too high for {n}x{n} with this network size",
+            f"divergence:{'' if game == 'hex' else game}{n}:{cost}:{lr:.3g}", "divergence", "certain",
+            f"Learning rate {lr:.2g} is too high for {board} with this network size",
             f"The loss became invalid in run {where}; the run recovered by halving the learning rate. "
-            f"Templates for {n}x{n} with a similar network should start at {lr / 2:.2g} or lower.",
-            {"board_size": n, "cost": [cost / 2, cost * 2]}, {"max_lr": lr / 2}))
+            f"Templates for {board} with a similar network should start at {lr / 2:.2g} or lower.",
+            {"game": game, "board_size": n, "cost": [cost / 2, cost * 2]}, {"max_lr": lr / 2}))
     return out
 
 
@@ -529,12 +552,13 @@ def _ab_insights(runs: list[dict], here: str) -> list[dict]:
             (best, worse, tbest, tworse) = (va, vb, ta, tb) if ma < mb else (vb, va, tb, ta)
             ratio = (_median(tworse) / _median(tbest)) if math.isfinite(_median(tworse)) else math.inf
             p = mann_whitney_p(tbest, tworse)
-            n = dict(zip(others, key))["game.board_size"]
             fixed = dict(zip(others, key))
+            n, game = fixed["game.board_size"], fixed["game.name"]
+            board = board_text(game, n)
             nb, nw = len(tbest), len(tworse)
             label = param.split(".")[-1]
             fmt_t = lambda xs: ", ".join("never" if not math.isfinite(x) else f"{x / 60:.0f} min" for x in sorted(xs))
-            detail = (f"On {n}x{n} (network {fixed['model.blocks']}x{fixed['model.channels']}), runs with "
+            detail = (f"On {board} (network {fixed['model.blocks']}x{fixed['model.channels']}), runs with "
                       f"{label} = {best} reached {COMPETENCE:.0%} against the MCTS baseline after {fmt_t(tbest)}; "
                       f"with {label} = {worse} after {fmt_t(tworse)} (training time; exact rank test p = {p:.2f}).")
             if nb >= 3 and nw >= 3 and p <= 0.05 and ratio >= 1.25:
@@ -547,9 +571,9 @@ def _ab_insights(runs: list[dict], here: str) -> list[dict]:
                 need = max(0, 3 - nb) + max(0, 3 - nw)
                 detail += (f" Not enough evidence yet: {need} more run(s) that differ only in this value "
                            "(copy the template, change just this value, train both) let the software decide.")
-            out.append(_insight(f"ab:{param}:{best}>{worse}:{n}", "ab", conf,
-                                f"{label} = {best} learned faster than {label} = {worse} on {n}x{n}", detail,
-                                {"board_size": n, "fixed": {k: fixed[k] for k in ("model.blocks", "model.channels")}},
+            out.append(_insight(f"ab:{param}:{best}>{worse}:{'' if game == 'hex' else game}{n}", "ab", conf,
+                                f"{label} = {best} learned faster than {label} = {worse} on {board}", detail,
+                                {"game": game, "board_size": n, "fixed": {k: fixed[k] for k in ("model.blocks", "model.channels")}},
                                 {"param": param, "better": best, "worse": worse}))
     return out
 
@@ -581,12 +605,12 @@ def _run_observations(runs: list[dict]) -> list[dict]:
                                 f"Run {r['name']} waited {r['first_train_iteration']} iterations before training",
                                 "train.min_replay_size was larger than the samples of one iteration. The template "
                                 "check suggests a value that starts training after the first iteration.",
-                                {"board_size": r["board_size"]}))
+                                {"game": r["game"], "board_size": r["board_size"]}))
         if r["eval_share"] is not None and r["eval_share"] > 0.35:
             out.append(_insight(f"eval-share:{r['name']}", "eval-share", "observation",
                                 f"Evaluation took {r['eval_share']:.0%} of the time of run {r['name']}",
                                 "Evaluating less often (a larger eval.every) or with fewer games / baseline "
-                                "simulations leaves more time for learning.", {"board_size": r["board_size"]}))
+                                "simulations leaves more time for learning.", {"game": r["game"], "board_size": r["board_size"]}))
     return out
 
 
@@ -596,6 +620,8 @@ def changes_for(insight: dict, values: dict) -> dict[str, Any]:
     flat = flatten(values)
     scope, params = insight.get("scope", {}), insight.get("params", {})
     n, cost = values["game"]["board_size"], net_cost(values)
+    if scope.get("game", "hex") != game_of(values):  # insights of older versions are all about Hex
+        return {}
     if "board_size" in scope and scope["board_size"] != n:
         return {}
     if "cost" in scope and not scope["cost"][0] <= cost <= scope["cost"][1]:

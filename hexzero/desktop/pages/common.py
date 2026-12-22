@@ -11,22 +11,16 @@ ROLLOUT_TEXT = "MCTS with random rollouts"
 RANDOM_TEXT = "Random mover"
 
 
-def clamp_size(v, default: int = 7) -> int:
-    try:
-        return max(3, min(19, round(float(v))))
-    except (TypeError, ValueError):
-        return default
-
-
 class PlayerChoice(ttk.Combobox):
-    """A drop-down of the trained networks (plus the rollout search and the random mover if wanted).
-    ``get_spec()`` returns what the services expect: a checkpoint path, ``rollout`` or ``random``."""
+    """A drop-down of the trained networks of one game (plus the rollout search and the random mover
+    if wanted). ``get_spec()`` returns what the services expect: a checkpoint path, ``rollout`` or
+    ``random``."""
 
     def __init__(self, parent: tk.Misc, rollout: bool = True, random: bool = False, width: int = 34,
-                 on_change: Callable[[], None] | None = None):
+                 on_change: Callable[[], None] | None = None, game: str = "hex"):
         self.var = tk.StringVar()
         super().__init__(parent, textvariable=self.var, state="readonly", width=width)
-        self.rollout, self.random = rollout, random
+        self.rollout, self.random, self.game = rollout, random, game
         self.options: list[tuple[str, str, int | None]] = []  # (spec, text, board size)
         if on_change:
             self.bind("<<ComboboxSelected>>", lambda e: on_change())
@@ -34,7 +28,8 @@ class PlayerChoice(ttk.Combobox):
     def set_checkpoints(self, checkpoints: list[dict]) -> None:
         prev = self.get_spec()
         self.options = [(c["path"], f"{c['label']} ({c['board_size']}x{c['board_size']}, it {c.get('iteration', '?')})",
-                         c.get("board_size")) for c in checkpoints if not c.get("error")]
+                         c.get("board_size")) for c in checkpoints
+                        if not c.get("error") and c.get("game", "hex") == self.game]
         if self.rollout:
             self.options.append((ROLLOUT, ROLLOUT_TEXT, None))
         if self.random:
@@ -82,6 +77,11 @@ class PlayerChoice(ttk.Combobox):
             self.set_spec(ROLLOUT)
             return f"no network was trained on {size}x{size}: using the rollout search"
         return None
+
+
+def of_game(items: list[dict], game: str) -> list[dict]:
+    """The runs, checkpoints, templates or game files of ``game`` (older ones without a game are Hex)."""
+    return [i for i in items if (i.get("game") or "hex") == game]
 
 
 def run_checkpoint(checkpoints: list[dict], run: str) -> str | None:

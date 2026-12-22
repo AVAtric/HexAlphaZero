@@ -8,6 +8,7 @@ from .. import theme
 from ..theme import px
 from ..widgets import ScrollFrame, WrapLabel, card, fill_tree, fmt, make_tree, page_header, pct, time_ago
 from ..app import Page
+from .common import of_game
 
 
 def run_state(run: dict) -> str:
@@ -23,10 +24,11 @@ class OverviewPage(Page):
         body.columnconfigure(0, weight=1)
         body.columnconfigure(1, weight=1)
         pad = {"padx": px(18), "pady": (0, px(14))}
-        page_header(body, "Overview", "Training runs, background jobs and the networks of this project."
+        page_header(body, "Overview", f"{self.view.title}: training runs, background jobs and the networks of this "
+                    "project. The game is chosen at the top left."
                     ).grid(row=0, column=0, columnspan=2, sticky="w", padx=px(18), pady=(px(16), px(12)))
 
-        self.guide = card(body, "Your own Hex agent in three steps")
+        self.guide = card(body, f"Your own {self.view.title} agent in three steps")
         self.guide.grid(row=1, column=0, columnspan=2, sticky="ew", **pad)
         ttk.Button(self.guide.head, text="Hide", style="Small.TButton", command=self._hide_guide).pack(side="right")
         self.steps = ttk.Frame(self.guide)
@@ -79,10 +81,12 @@ class OverviewPage(Page):
         s = self.s
 
         def load():
-            data = {"runs": s.ws.runs(), "jobs": s.jobs.list()}
+            game = self.view.name
+            data = {"runs": of_game(s.ws.runs(), game),
+                    "jobs": [j for j in s.jobs.list() if j["params"].get("game", "hex") == game]}
             if full or "checkpoints" not in self._data:
-                data["checkpoints"] = s.ws.checkpoints()
-                data["templates"] = [t for t in s.templates.store.list()
+                data["checkpoints"] = of_game(s.ws.checkpoints(), game)
+                data["templates"] = [t for t in of_game(s.templates.store.list(), game)
                                      if not t.get("base") and not t.get("legacy") and not t.get("error")]
             return data
 
@@ -157,7 +161,7 @@ class OverviewPage(Page):
              f"Your agent {trained[0]['name']} is ready" + (" (and still improving)." if running and running["name"] == trained[0]["name"] else ".")
              + " Play against it, or let it play other networks in the Arena." if trained else
              "As soon as the first training iteration is done you can play against your agent. Until then, try "
-             "the pretrained 7x7 network.",
+             + ("the pretrained 7x7 network." if self.view.name == "hex" else "the MCTS with random rollouts."),
              "Play", (lambda r=trained[0]["name"]: self.app.show("play", run=r)) if trained else (lambda: self.app.show("play"))),
         ]
         current = next((i for i, st in enumerate(steps) if not st[0]), 2)

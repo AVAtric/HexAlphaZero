@@ -1,12 +1,14 @@
 """Policy/value network: a fully convolutional residual tower with squeeze-excitation.
 
-The network is board-size agnostic: the policy head is a 1x1 convolution
-producing one logit per cell, and the value head uses global pooling. Input
-planes (canonical, see :mod:`hexzero.game`):
+The network is board-size agnostic: the policy head is a 1x1 convolution producing
+``policy_planes`` logits per square (Hex: one, the cell to play; Checkers: eight, a step or a
+capture in each direction), and the value head uses global pooling. The input is the game's compact
+canonical planes (:mod:`hexzero.games`) plus a constant plane of ones that lets the zero-padded
+convolutions locate the edges. For Hex:
 
 0. stones of the player to move (who connects left-right),
 1. stones of the opponent,
-2. a constant plane of ones (lets the zero-padded convolutions locate the edges).
+2. ones.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ import torch.nn.functional as F
 
 from .config import ModelConfig
 
-INPUT_PLANES = 3
+INPUT_PLANES = 3  # Hex (kept for older code; the shape comes from ModelConfig)
 
 
 class SqueezeExcitation(nn.Module):
@@ -49,13 +51,13 @@ class ResidualBlock(nn.Module):
         return F.relu(out + x)
 
 
-class HexNet(nn.Module):
+class PolicyValueNet(nn.Module):
     def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.cfg = cfg
         c = cfg.channels
         self.stem = nn.Sequential(
-            nn.Conv2d(INPUT_PLANES, c, 3, padding=1, bias=False),
+            nn.Conv2d(cfg.input_planes, c, 3, padding=1, bias=False),
             nn.BatchNorm2d(c),
             nn.ReLU(inplace=True),
         )
@@ -64,7 +66,7 @@ class HexNet(nn.Module):
             nn.Conv2d(c, cfg.policy_channels, 1, bias=False),
             nn.BatchNorm2d(cfg.policy_channels),
             nn.ReLU(inplace=True),
-            nn.Conv2d(cfg.policy_channels, 1, 1),
+            nn.Conv2d(cfg.policy_channels, cfg.policy_planes, 1),
         )
         self.value_conv = nn.Sequential(
             nn.Conv2d(c, cfg.value_channels, 1, bias=False),
@@ -95,7 +97,8 @@ class HexNet(nn.Module):
         nn.init.zeros_(self.value_fc[-1].bias)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """``x``: ``(B, 3, n, n)`` -> policy logits ``(B, n*n)``, value ``(B,)`` in ``[-1, 1]``."""
+        """``x``: ``(B, input_planes, n, n)`` -> policy logits ``(B, policy_planes*n*n)`` (plane-major),
+        value ``(B,)`` in ``[-1, 1]``."""
         h = self.tower(self.stem(x))
         policy = self.policy_head(h).flatten(1)
         v = self.value_conv(h)
@@ -104,8 +107,11 @@ class HexNet(nn.Module):
         return policy, value
 
 
+HexNet = PolicyValueNet  # the name used before Checkers was added
+
+
 def build_input(planes: torch.Tensor) -> torch.Tensor:
-    """Compact ``(B, 2, n, n)`` int8 planes -> float network input ``(B, 3, n, n)``."""
+    """Compact ``(B, P, n, n)`` int8 planes -> float network input ``(B, P + 1, n, n)``."""
     planes = planes.float()
     ones = torch.ones_like(planes[:, :1])
     return torch.cat((planes, ones), dim=1)

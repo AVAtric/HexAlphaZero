@@ -1,0 +1,42 @@
+# AlphaZero for checkers (English draughts) on the standard 8x8 board, tuned for a multi-core CPU.
+run_name = "checkers8"
+seed = 0
+
+[game]
+name = "checkers"
+board_size = 8
+
+[model]
+channels = 48
+blocks = 5
+
+[mcts]
+num_simulations = 128
+fast_simulations = 24
+full_search_prob = 0.25
+dirichlet_alpha = 1.0
+leaf_batch_size = 8
+
+[selfplay]
+games_per_iteration = 96
+concurrent_games = 16
+num_workers = -1
+temperature_moves = 16
+
+[train]
+iterations = 150
+batch_size = 256
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 200000
+min_replay_size = 2048
+sample_reuse = 4.0
+
+[eval]
+every = 5
+games = 24
+simulations = 64
+baseline_simulations = 200
+
+[meta]
+description = "Checkers on the standard 8x8 board, 5x48 network. The first sensible play (taking free pieces, crowning) appears within the first hour; 150 iterations take several hours on a modern 8-core CPU or Apple Silicon Mac."

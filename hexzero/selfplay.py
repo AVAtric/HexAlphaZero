@@ -21,7 +21,7 @@ import torch
 
 from .config import Config, ModelConfig
 from .evaluator import Evaluator, NeuralEvaluator
-from .game import HexState
+from .games import get_game
 from .mcts import MCTS, batched_search
 from .network import HexNet
 
@@ -37,19 +37,26 @@ class SelfPlayResult:
     nn_positions: int = 0
     elapsed: float = 0.0
     game_lengths: list[int] = field(default_factory=list)
-    game_records: list[dict] = field(default_factory=list)  # {"moves": [...], "winner": +-1}
+    game_records: list[dict] = field(default_factory=list)  # {"moves": [...], "winner": +-1 or 0}
+    draws: int = 0
 
     @staticmethod
-    def merge(results: list["SelfPlayResult"], board_size: int) -> "SelfPlayResult":
-        n = board_size
+    def empty(cfg: Config) -> "SelfPlayResult":
+        spec, n = get_game(cfg.game.name), cfg.game.board_size
+        return SelfPlayResult(np.zeros((0, spec.planes, n, n), np.int8),
+                              np.zeros((0, spec.num_actions(n)), np.float32), np.zeros(0, np.float32))
+
+    @staticmethod
+    def merge(results: list["SelfPlayResult"], cfg: Config) -> "SelfPlayResult":
         non_empty = [r for r in results if len(r.value)]
-        merged = SelfPlayResult(
-            planes=np.concatenate([r.planes for r in non_empty]) if non_empty else np.zeros((0, 2, n, n), np.int8),
-            policy=np.concatenate([r.policy for r in non_empty]) if non_empty else np.zeros((0, n * n), np.float32),
-            value=np.concatenate([r.value for r in non_empty]) if non_empty else np.zeros(0, np.float32),
-        )
+        merged = SelfPlayResult.empty(cfg)
+        if non_empty:
+            merged.planes = np.concatenate([r.planes for r in non_empty])
+            merged.policy = np.concatenate([r.policy for r in non_empty])
+            merged.value = np.concatenate([r.value for r in non_empty])
         for r in results:
             merged.games += r.games
+            merged.draws += r.draws
             merged.moves += r.moves
             merged.first_player_wins += r.first_player_wins
             merged.nn_positions += r.nn_positions
@@ -63,7 +70,7 @@ class _Game:
     __slots__ = ("state", "tree", "records", "moves")
 
     def __init__(self, cfg: Config, rng: np.random.Generator):
-        self.state = HexState(cfg.game.board_size)
+        self.state = get_game(cfg.game.name).new(cfg.game.board_size)
         self.tree = MCTS(cfg.mcts, rng)
         self.tree.set_root(self.state)
         # (planes, canonical policy, to_play, root q)
@@ -112,6 +119,7 @@ def play_games(cfg: Config, evaluator: Evaluator, num_games: int, rng: np.random
             result.moves += g.state.num_moves
             result.game_lengths.append(g.state.num_moves)
             result.first_player_wins += int(winner == 1)
+            result.draws += int(winner == 0)
             result.game_records.append({"moves": g.moves, "winner": winner})
             w = sp.value_target_q_weight
             for planes, pi, to_play, q in g.records:
@@ -120,10 +128,13 @@ def play_games(cfg: Config, evaluator: Evaluator, num_games: int, rng: np.random
                 policy_out.append(pi)
                 value_out.append((1.0 - w) * z + w * q)
 
-    n = cfg.game.board_size
-    result.planes = np.stack(planes_out) if planes_out else np.zeros((0, 2, n, n), np.int8)
-    result.policy = np.stack(policy_out).astype(np.float32) if policy_out else np.zeros((0, n * n), np.float32)
-    result.value = np.asarray(value_out, dtype=np.float32)
+    if planes_out:
+        result.planes = np.stack(planes_out)
+        result.policy = np.stack(policy_out).astype(np.float32)
+        result.value = np.asarray(value_out, dtype=np.float32)
+    else:
+        empty = SelfPlayResult.empty(cfg)
+        result.planes, result.policy, result.value = empty.planes, empty.policy, empty.value
     result.nn_positions = nn_positions
     result.elapsed = time.perf_counter() - start
     return result
@@ -171,7 +182,7 @@ class SelfPlayEngine:
         shares = [num_games // self.workers + (i < num_games % self.workers) for i in range(self.workers)]
         futures = [self.pool.submit(_worker_play, self.cfg, model.cfg, state_dict, n, seed * 1000 + i)
                    for i, n in enumerate(shares) if n > 0]
-        return SelfPlayResult.merge([f.result() for f in futures], self.cfg.game.board_size)
+        return SelfPlayResult.merge([f.result() for f in futures], self.cfg)
 
     def close(self) -> None:
         if self.pool is not None:

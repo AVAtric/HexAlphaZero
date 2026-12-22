@@ -2,6 +2,23 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## 1.4.0
+- **Checkers**: HexAlphaZero now also learns Checkers (English draughts) on 6x6, 8x8 and 10x10 boards:
+  compulsory captures, multi-jumps (each jump is one move of the same player), kings, and draws after
+  40 moves each without a capture or a man move. Templates `checkers6` and `checkers8`, the wizard,
+  time estimates and the learning engine know the new game; the learning of one game never changes
+  the templates of the other.
+- **Game switch**: the game is chosen at the top left of the window (also **View > Game**). Every page
+  then shows the runs, networks, templates, matches and saved games of that game; training runs of
+  the other game keep running.
+- Play: click a piece and then its target square; the pieces that may move and their targets are
+  marked, and a piece that has to capture again stays selected. Game review, the Analysis page and the
+  position explorer (men and kings of both sides) work for Checkers as well.
+- Arena and tournaments count a draw as half a point and show the draws.
+- Engine: the network, search, training, replay buffer, self-play and evaluation work with any game
+  through one interface (`hexzero/games.py`). Old configurations, checkpoints and saved games are Hex.
+- The smoke test of the packaged application opens every page in both games.
+
 ## 1.3.2
 - A run that was stopped, or moved to another device, before its first iteration finished can be
   resumed again: it starts anew with its own settings instead of reporting "no checkpoint to resume

@@ -23,6 +23,8 @@ from .. import __version__
 from ..runtime import HOME_ENV, config_dir, default_root, looks_like_project, prepare_root
 from ..services import ServiceError, Services, available_devices
 from . import theme
+from ..games import DEFAULT_GAME, GAMES
+from .boards import GameView, game_view
 from .theme import px
 from .widgets import Tasks, Tooltip
 from ..fileio import replace_file
@@ -111,6 +113,11 @@ class Page(ttk.Frame):
     def on_expert(self, expert: bool) -> None:
         pass
 
+    @property
+    def view(self) -> "GameView":
+        """The game shown in the window (pages are rebuilt when it changes)."""
+        return self.app.view
+
 
 class App:
     def __init__(self, root_dir: Path, smoke_test: bool = False):
@@ -129,6 +136,9 @@ class App:
         self.tasks = Tasks(self.tk, self.error)
         limit_torch_threads()
         self.expert = tk.BooleanVar(value=bool(self.settings.get("expert", False)))
+        game = self.settings.get("game", DEFAULT_GAME)
+        self.game = tk.StringVar(value=game if game in GAMES else DEFAULT_GAME)
+        self._shown_game = self.game.get()
         devices = available_devices()
         self.device = tk.StringVar(value=self.settings.get("play_device") if self.settings.get("play_device") in devices
                                    else "cpu")
@@ -188,7 +198,15 @@ class App:
         side = ttk.Frame(self.tk, style="Sidebar.TFrame", padding=(px(10), px(14)))
         side.grid(row=0, column=0, rowspan=2, sticky="ns")
         ttk.Label(side, text="HexAlphaZero", style="Brand.TLabel").pack(anchor="w", padx=px(6))
-        ttk.Label(side, text="AlphaZero for Hex", style="Small.TLabel").pack(anchor="w", padx=px(6), pady=(0, px(14)))
+        ttk.Label(side, text="AlphaZero for board games", style="Small.TLabel").pack(anchor="w", padx=px(6))
+        titles = [g.title for g in GAMES.values()]
+        self.game_title = tk.StringVar(value=GAMES[self.game.get()].title)
+        chooser = ttk.Combobox(side, textvariable=self.game_title, values=titles, state="readonly", width=14,
+                               takefocus=False)
+        chooser.pack(anchor="w", fill="x", padx=px(6), pady=(px(8), px(14)))
+        chooser.bind("<<ComboboxSelected>>", lambda e: self.set_game(
+            next(g.name for g in GAMES.values() if g.title == self.game_title.get())))
+        Tooltip(chooser, "The game: templates, runs, networks and boards of every page follow it.")
         self.nav: dict[str, ttk.Button] = {}
         for i, (name, label) in enumerate(PAGES, start=1):
             b = ttk.Button(side, text=label, style="Nav.TButton", command=lambda n=name: self.show(n), takefocus=False)
@@ -228,6 +246,11 @@ class App:
         for i, (name, label) in enumerate(PAGES, start=1):
             view.add_command(label=label, accelerator=f"Ctrl+{i}", command=lambda n=name: self.show(n))
         view.add_separator()
+        games = tk.Menu(view, tearoff=False)
+        for g in GAMES.values():
+            games.add_radiobutton(label=g.title, value=g.name, variable=self.game,
+                                  command=lambda n=g.name: self.set_game(n))
+        view.add_cascade(label="Game", menu=games)
         view.add_checkbutton(label="Expert mode", variable=self.expert, command=self._expert_changed)
         view.add_command(label="Settings...", command=self.preferences)
         menu.add_cascade(label="View", menu=view)
@@ -282,6 +305,36 @@ class App:
         for page in self.pages.values():
             page.on_expert(bool(self.expert.get()))
 
+    @property
+    def view(self) -> GameView:
+        return game_view(self._shown_game)
+
+    def set_game(self, name: str) -> None:
+        """Show another game: every page is built again for it (training runs and jobs go on)."""
+        if name not in GAMES or name == self._shown_game:
+            self.game.set(self._shown_game)
+            return
+        self._shown_game = name
+        self.game.set(name)
+        self.game_title.set(GAMES[name].title)
+        self.settings.set("game", name)
+        current = self.current or "overview"
+        self._rebuild_pages()
+        self.show(current)
+        self.notify(f"Game: {GAMES[name].title}.", "ok")
+
+    def _rebuild_pages(self) -> None:
+        for page in self.pages.values():
+            try:
+                page.on_hide()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("page %s: %s", type(page).__name__, exc)
+            page.destroy()
+        self.pages.clear()
+        self.current = None
+        if not self.smoke_test:
+            self.tk.after(800, self._prebuild)
+
     def _device_changed(self) -> None:
         device = self.device.get()
         self.settings.set("play_device", device)
@@ -298,16 +351,12 @@ class App:
         for job in self.services.jobs.list():  # matches of the old project end; training runs go on
             if job["state"] == "running":
                 self.services.jobs.stop(job["id"])
-        for page in self.pages.values():
-            page.destroy()
-        self.pages.clear()
-        self.current = None
+        self._rebuild_pages()
         self.services = Services(prepare_root(folder))
         self.settings.set("project", str(self.services.root))
         self._update_project_label()
         self.notify(f"Project folder: {self.services.root}")
         self.show("overview")
-        self.tk.after(800, self._prebuild)
 
     # ------------------------------------------------------------ messages and errors
     def notify(self, text: str, kind: str = "info") -> None:
@@ -354,7 +403,7 @@ class App:
         import torch
         messagebox.showinfo(
             "About HexAlphaZero",
-            f"HexAlphaZero {__version__}\nAlphaZero reinforcement learning for the board game Hex.\n\n"
+            f"HexAlphaZero {__version__}\nAlphaZero reinforcement learning for the board games Hex and Checkers.\n\n"
             f"Python {sys.version.split()[0]}, PyTorch {torch.__version__}, Tk {self.tk.call('info', 'patchlevel')}\n"
             f"Project folder: {self.services.root}\nLog files: {self.log_path.parent}\n\n"
             "License: GNU AGPL-3.0 or a commercial license (see LICENSING.md).\n"
@@ -437,12 +486,19 @@ class CloseDialog(tk.Toplevel):
 
 
 def _run_smoke_test(app: App) -> int:
-    """Open every page once (CI check of the packaged application); returns the exit code."""
-    steps = [name for name, _ in PAGES] + ["overview"]
+    """Open every page once in every game (CI check of the packaged application); returns the exit code."""
+    first = app.view.name
+    steps: list[tuple[str, str]] = []
+    for game in [first] + [g for g in GAMES if g != first]:
+        steps += [(game, name) for name, _ in PAGES]
+    steps.append((first, "overview"))
 
     def step(i: int = 0) -> None:
         if i < len(steps):
-            app.show(steps[i])
+            game, page = steps[i]
+            if game != app.view.name:
+                app.set_game(game)
+            app.show(page)
             app.tk.after(400, lambda: step(i + 1))
         else:
             app.expert.set(True)
@@ -453,7 +509,7 @@ def _run_smoke_test(app: App) -> int:
     app.tk.mainloop()
     for err in app.smoke_errors:
         print(err, file=sys.stderr)
-    print("smoke test: " + ("FAILED" if app.smoke_errors else f"all {len(PAGES)} pages opened"))
+    print("smoke test: " + ("FAILED" if app.smoke_errors else f"all {len(PAGES)} pages opened in {len(GAMES)} games"))
     return 1 if app.smoke_errors else 0
 
 

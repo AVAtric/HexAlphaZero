@@ -10,6 +10,7 @@ from ..theme import px
 from ..widgets import (LineChart, LogView, ScrollFrame, Stats, Tooltip, WrapLabel, card, duration, fill_tree, fmt,
                        hours, labelled, make_tree, page_header, pct, spin)
 from ..app import Page
+from .common import of_game
 from ...services import available_devices
 from ...utils import size_text
 
@@ -32,7 +33,8 @@ CHARTS = [
      {"y_min": 0, "y_max": 1, "ref": [0.5]}),
     ("Policy entropy / KL", [("train/policy_entropy", "entropy"), ("train/policy_kl", "KL to target")], {}),
     ("Self-play game length", [("selfplay/avg_game_length", "moves")], {}),
-    ("First-player win rate", [("selfplay/first_player_winrate", "X wins")], {"y_min": 0, "y_max": 1, "ref": [0.5]}),
+    ("First-player win rate", [("selfplay/first_player_winrate", "first player wins"), ("selfplay/draw_rate", "draws")],
+     {"y_min": 0, "y_max": 1, "ref": [0.5]}),
     ("Self-play speed (moves / s)", [("selfplay/moves_per_sec", "moves / s")], {}),
     ("Iteration time (s)", [("iteration_seconds", "total"), ("selfplay/seconds", "self-play"), ("train/seconds", "training")], {}),
     ("Learning rate", [("train/lr", "lr")], {}),
@@ -52,8 +54,8 @@ class TrainingPage(Page):
         self._ticks = 0
         self.columnconfigure(1, weight=1)
         self.rowconfigure(1, weight=1)
-        page_header(self, "Training", "Start, resume and monitor AlphaZero runs. Runs keep going while the window is closed "
-                    "(you are asked when you close it).").grid(row=0, column=0, columnspan=2, sticky="w",
+        page_header(self, "Training", f"Start, resume and monitor {self.view.title} runs. Runs keep going while the "
+                    "window is closed (you are asked when you close it).").grid(row=0, column=0, columnspan=2, sticky="w",
                                                                 padx=px(18), pady=(px(16), px(10)))
         left = ScrollFrame(self)
         left.grid(row=1, column=0, sticky="ns", padx=(px(18), px(6)), pady=(0, px(12)))
@@ -206,13 +208,13 @@ class TrainingPage(Page):
         self.tick()
 
     def tick(self):
-        s, name = self.s, self.selected
+        s, name, game = self.s, self.selected, self.view.name
 
         self._ticks += 1
         disk_due = self._ticks % 8 == 1  # sizes change slowly: every ~12 s
 
         def load():
-            out = {"runs": s.ws.runs()}
+            out = {"runs": of_game(s.ws.runs(), game)}
             if name:
                 try:
                     out["detail"] = s.run_detail(name)
@@ -227,11 +229,12 @@ class TrainingPage(Page):
 
     def _load_templates(self, wanted: str | None = None) -> None:
         def done(data):
-            self.templates = [t for t in data["templates"] if not t.get("error")]
+            self.templates = [t for t in of_game(data["templates"], self.view.name) if not t.get("error")]
             names = [t["name"] for t in self.templates]
             self.template_box.configure(values=names)
             prev = self.template.get()
-            pick = wanted if wanted in names else prev if prev in names else "hex7" if "hex7" in names else (names or [""])[0]
+            default = {"hex": "hex7", "checkers": "checkers6"}.get(self.view.name)
+            pick = wanted if wanted in names else prev if prev in names else default if default in names else (names or [""])[0]
             self.template.set(pick)
             if pick != prev or wanted:
                 self.resume.set(False)

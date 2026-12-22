@@ -2,7 +2,7 @@
 
 Games are played in lock-step (batched inference, like self-play). Each random
 opening is played twice with colours swapped, which removes the first-move
-advantage from the comparison.
+advantage from the comparison. A draw (Checkers) counts half a point for each side.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import numpy as np
 
 from .config import MCTSConfig
 from .evaluator import Evaluator
-from .game import HexState
+from .games import get_game
 from .mcts import MCTS, batched_search
 
 
@@ -30,17 +30,18 @@ class Player:
 class MatchResult:
     wins: int = 0
     losses: int = 0
+    draws: int = 0
     wins_as_first: int = 0
     games_as_first: int = 0
     records: list = field(default_factory=list)  # {"moves", "a_colour", "winner", "opening"} per game
 
     @property
     def games(self) -> int:
-        return self.wins + self.losses
+        return self.wins + self.losses + self.draws
 
     @property
     def score(self) -> float:
-        return self.wins / self.games if self.games else 0.0
+        return (self.wins + 0.5 * self.draws) / self.games if self.games else 0.0
 
     @property
     def elo(self) -> float:
@@ -63,7 +64,8 @@ class MatchResult:
 
     def summary(self, a: str, b: str) -> str:
         lo, hi = self.elo_ci95()
-        return (f"{a} vs {b}: {self.wins}-{self.losses} (score {self.score:.3f}, "
+        draws = f"-{self.draws}" if self.draws else ""
+        return (f"{a} vs {b}: {self.wins}-{self.losses}{draws} (score {self.score:.3f}, "
                 f"Elo {self.elo:+.0f} [{lo:+.0f}, {hi:+.0f}])")
 
 
@@ -76,25 +78,28 @@ def _search_cfg(base: MCTSConfig) -> MCTSConfig:
 def play_match(a: Player, b: Player, mcts_cfg: MCTSConfig, board_size: int, num_games: int,
                opening_moves: int = 2, seed: int = 0, max_concurrent: int = 64,
                progress: Callable[[MatchResult, int], None] | None = None,
-               should_stop: Callable[[], bool] | None = None) -> MatchResult:
+               should_stop: Callable[[], bool] | None = None, game: str = "hex") -> MatchResult:
     """Play ``num_games`` (rounded up to even) between ``a`` and ``b`` and report from A's side.
 
     ``progress(result, total_games)`` is called after every finished batch; ``should_stop()``
     is polled between moves and ends the match early (finished games are kept)."""
     rng = np.random.default_rng(seed)
+    spec = get_game(game)
     cfg = _search_cfg(mcts_cfg)
     pairs = (num_games + 1) // 2
     jobs: list[tuple[list[int], int]] = []  # (opening, colour of A)
     for _ in range(pairs):
-        s = HexState(board_size)
+        s = spec.new(board_size)
         opening = []
         for _ in range(min(opening_moves, board_size * board_size - 1)):
+            if s.is_terminal():
+                break
             legal = s.legal_actions()
             move = int(rng.choice(legal))
             s.play(move)
             opening.append(move)
-            if s.is_terminal():
-                break
+        if s.is_terminal():  # an opening must leave a game to play: drop its last move
+            opening.pop()
         jobs.append((opening, 1))
         jobs.append((opening, -1))
 
@@ -104,7 +109,7 @@ def play_match(a: Player, b: Player, mcts_cfg: MCTSConfig, board_size: int, num_
         batch, pending = pending[:max_concurrent], pending[max_concurrent:]
         games = []
         for opening, a_colour in batch:
-            state = HexState(board_size)
+            state = spec.new(board_size)
             for m in opening:
                 state.play(m)
             trees = {}
@@ -141,9 +146,11 @@ def play_match(a: Player, b: Player, mcts_cfg: MCTSConfig, board_size: int, num_
         for g in games:
             if not g["state"].is_terminal():
                 continue  # interrupted
-            a_won = g["state"].winner == g["a_colour"]
+            winner = g["state"].winner
+            a_won = winner == g["a_colour"]
             result.wins += int(a_won)
-            result.losses += int(not a_won)
+            result.draws += int(winner == 0)
+            result.losses += int(winner == -g["a_colour"])
             if g["a_colour"] == 1:
                 result.games_as_first += 1
                 result.wins_as_first += int(a_won)

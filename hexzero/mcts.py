@@ -10,7 +10,9 @@ Features
 * Tree reuse between moves.
 
 Value convention: edge statistics ``W[a] / N[a]`` are from the perspective of
-the player who makes move ``a`` (the player to move at the parent node).
+the player who makes move ``a`` (the player to move at the parent node). Players
+need not alternate (a Checkers multi-jump is several moves of the same player):
+backups compare each node's player with the leaf's.
 """
 from __future__ import annotations
 
@@ -21,16 +23,16 @@ import numpy as np
 
 from .config import MCTSConfig
 from .evaluator import Evaluator
-from .game import HexState
 
 
 class Node:
     __slots__ = ("to_play", "actions", "priors", "raw_priors", "N", "W", "children",
-                 "visits", "value", "expanded", "pending", "terminal")
+                 "visits", "value", "expanded", "pending", "terminal", "outcome")
 
-    def __init__(self, to_play: int, terminal: bool = False):
+    def __init__(self, to_play: int, terminal: bool = False, outcome: float = -1.0):
         self.to_play = to_play
-        self.terminal = terminal      # the player to move here has already lost
+        self.terminal = terminal      # the game is over here
+        self.outcome = outcome        # its result for ``to_play`` (-1 lost, 0 drawn)
         self.expanded = False
         self.pending = False          # waiting for a network evaluation
         self.visits = 0.0             # sum of N (including in-flight virtual visits)
@@ -66,7 +68,7 @@ class Node:
 class _Leaf:
     __slots__ = ("tree", "node", "state", "path")
 
-    def __init__(self, tree: "MCTS", node: Node, state: HexState, path: list):
+    def __init__(self, tree: "MCTS", node: Node, state, path: list):
         self.tree, self.node, self.state, self.path = tree, node, state, path
 
 
@@ -76,13 +78,19 @@ class MCTS:
     def __init__(self, cfg: MCTSConfig, rng: np.random.Generator | None = None):
         self.cfg = cfg
         self.rng = rng or np.random.default_rng()
-        self.root_state: HexState | None = None
+        self.root_state = None
         self.root: Node | None = None
 
+    @staticmethod
+    def _node(state) -> Node:
+        if state.is_terminal():
+            return Node(state.to_play, True, state.terminal_value())
+        return Node(state.to_play)
+
     # ------------------------------------------------------------ tree reuse
-    def set_root(self, state: HexState) -> None:
+    def set_root(self, state) -> None:
         self.root_state = state.copy()
-        self.root = Node(state.to_play, terminal=state.is_terminal())
+        self.root = self._node(state)
 
     def advance(self, action: int) -> None:
         """Move the root to the child reached by ``action`` (keeps its subtree if available)."""
@@ -94,7 +102,7 @@ class MCTS:
             if len(idx):
                 child = self.root.children[int(idx[0])]
         if child is None or child.pending:
-            child = Node(self.root_state.to_play, terminal=self.root_state.is_terminal())
+            child = self._node(self.root_state)
         self.root = child
 
     # ------------------------------------------------------------ selection
@@ -122,7 +130,7 @@ class MCTS:
         path: list[tuple[Node, int]] = []
         while True:
             if node.terminal:
-                self._backup(path, -1.0)
+                self._backup(path, node.outcome, node.to_play)
                 return "done"
             if not node.expanded:
                 if node.pending:
@@ -138,7 +146,7 @@ class MCTS:
             state.play(int(node.actions[idx]))
             child = node.children[idx]
             if child is None:
-                child = Node(state.to_play, terminal=state.is_terminal())
+                child = self._node(state)
                 node.children[idx] = child
             node = child
 
@@ -149,15 +157,14 @@ class MCTS:
             node.W[idx] += vl
             node.visits -= vl
 
-    def _backup(self, path: list[tuple[Node, int]], leaf_value: float) -> None:
-        """``leaf_value`` is from the perspective of the player to move at the leaf."""
+    def _backup(self, path: list[tuple[Node, int]], leaf_value: float, leaf_player: int) -> None:
+        """``leaf_value`` is from the perspective of ``leaf_player``, the player to move at the leaf."""
         vl = self.cfg.virtual_loss
-        v = -leaf_value
-        for node, idx in reversed(path):
+        for node, idx in path:
+            v = leaf_value if node.to_play == leaf_player else -leaf_value
             node.N[idx] += 1.0 - vl
             node.W[idx] += v + vl
             node.visits += 1.0 - vl
-            v = -v
 
     def add_root_noise(self) -> None:
         root = self.root
@@ -247,5 +254,5 @@ def batched_search(trees: Sequence[MCTS], evaluator: Evaluator, simulations: Seq
             evaluations += len(leaves)
             for leaf, p, v in zip(leaves, priors, values):
                 leaf.node.expand(np.asarray(leaf.state.legal_actions(), dtype=np.int64), p, float(v))
-                leaf.tree._backup(leaf.path, float(v))
+                leaf.tree._backup(leaf.path, float(v), leaf.node.to_play)
     return evaluations

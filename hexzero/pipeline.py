@@ -19,6 +19,7 @@ import torch
 from .arena import Player, play_match
 from .config import Config
 from .evaluator import NeuralEvaluator, RolloutEvaluator
+from .games import game_of, get_game
 from .network import HexNet, count_parameters
 from .replay_buffer import ReplayBuffer
 from .selfplay import SelfPlayEngine
@@ -64,9 +65,12 @@ class AlphaZeroPipeline:
 
         self.model = HexNet(cfg.model).to(self.device)
         self.best_model = copy.deepcopy(self.model).eval()
-        self.buffer = ReplayBuffer(cfg.train.replay_capacity, cfg.game.board_size)
+        self.game = get_game(cfg.game.name)
+        n = cfg.game.board_size
+        self.buffer = ReplayBuffer(cfg.train.replay_capacity, n, self.game.planes, self.game.num_actions(n),
+                                   self.game.symmetry)
         steps_hint = cfg.train.iterations * self._expected_steps_per_iteration()
-        self.trainer = Trainer(self.model, cfg.train, self.device, steps_hint)
+        self.trainer = Trainer(self.model, cfg.train, self.device, steps_hint, cfg.game.name)
         self.start_iteration = 0
         self.best_iteration = 0
 
@@ -83,7 +87,7 @@ class AlphaZeroPipeline:
             write_json_atomic(self.run_dir / TEMPLATE_FILE, {"template": template, "created": time.time()})
         self.metrics = MetricsWriter(self.run_dir, cfg.tensorboard)
         self.selfplay = SelfPlayEngine(cfg, self.device)
-        log.info("device=%s parameters=%s board=%dx%d run_dir=%s", self.device,
+        log.info("game=%s device=%s parameters=%s board=%dx%d run_dir=%s", self.game.name, self.device,
                  f"{count_parameters(self.model):,}", cfg.game.board_size, cfg.game.board_size, self.run_dir)
 
     # ------------------------------------------------------------ helpers
@@ -108,7 +112,7 @@ class AlphaZeroPipeline:
         if "trainer" in ckpt:
             self.trainer.load_state_dict(ckpt["trainer"])
         else:  # no optimiser state yet: start a fresh one with the new rate
-            self.trainer = Trainer(self.model, t, self.device, self.trainer.total_steps_hint)
+            self.trainer = Trainer(self.model, t, self.device, self.trainer.total_steps_hint, self.cfg.game.name)
         self._write_config()
         log.warning("iter %d | %s: restored %s and lowered the learning rate %.2e -> %.2e "
                     "(automatic recovery %d/%d)", it, exc, source.name, old, t.lr, self.recoveries,
@@ -118,18 +122,20 @@ class AlphaZeroPipeline:
         if t.steps_per_iteration > 0:
             return t.steps_per_iteration
         n2 = self.cfg.game.board_size ** 2
-        est_samples = sp.games_per_iteration * (0.6 * n2) * mc.full_search_prob
+        est_samples = sp.games_per_iteration * (self.game.length_factor * n2) * mc.full_search_prob
         return max(1, math.ceil(est_samples * t.sample_reuse / t.batch_size))
 
     def _resume(self, path: Path) -> None:
         ckpt = load_checkpoint(path, self.device)
         saved_size = ckpt.get("config", {}).get("game", {}).get("board_size", self.cfg.game.board_size)
+        saved_game = game_of(ckpt.get("config"))
         saved_model = ckpt.get("model_config") or {}
         wanted = vars(self.cfg.model)
-        if any(wanted.get(k) != v for k, v in saved_model.items()) or saved_size != self.cfg.game.board_size:
+        if (any(wanted.get(k) != v for k, v in saved_model.items()) or saved_size != self.cfg.game.board_size
+                or saved_game != self.game.name):
             raise ValueError(
-                f"cannot resume {self.run_dir}: the checkpoint has board {saved_size} and network "
-                f"{saved_model}, the config asks for board {self.cfg.game.board_size} and "
+                f"cannot resume {self.run_dir}: the checkpoint has {saved_game} board {saved_size} and network "
+                f"{saved_model}, the config asks for {self.game.name} board {self.cfg.game.board_size} and "
                 f"network {wanted}. Resume with the run's own settings "
                 f"(omit --config to use {self.run_dir / 'config.json'}).")
         self.model.load_state_dict(ckpt["model"])
@@ -190,7 +196,7 @@ class AlphaZeroPipeline:
             p = r.get("players", players) or ("?", "?")
             games.append({"moves": [int(m) for m in r["moves"]], "winner": int(r["winner"]),
                           "players": list(p), "opening": int(r.get("opening", 0))})
-        out = {"kind": kind, "iteration": iteration, "board_size": self.cfg.game.board_size,
+        out = {"kind": kind, "iteration": iteration, "game": self.game.name, "board_size": self.cfg.game.board_size,
                "created": time.time(), "games": games}
         (self.run_dir / "games").mkdir(exist_ok=True)
         write_json_atomic(self.run_dir / "games" / name, out)
@@ -216,6 +222,7 @@ class AlphaZeroPipeline:
         stop_file.unlink(missing_ok=True)
         self._status_data = {"run_name": cfg.run_name, "pid": os.getpid(), "started": time.time(),
                              "iterations": cfg.train.iterations, "board_size": cfg.game.board_size,
+                             "game": self.game.name,
                              "start_iteration": self.start_iteration, "device": str(self.device),
                              "selfplay_workers": self.selfplay.workers, "machine": machine_id()}
         self._status("running", "starting", self.start_iteration)
@@ -286,6 +293,7 @@ class AlphaZeroPipeline:
             "selfplay/samples": len(sp.value),
             "selfplay/avg_game_length": float(lengths.mean()),
             "selfplay/first_player_winrate": sp.first_player_wins / max(1, sp.games),
+            **({"selfplay/draw_rate": sp.draws / max(1, sp.games)} if self.game.draws else {}),
             "selfplay/seconds": sp.elapsed,
             "selfplay/moves_per_sec": sp.moves / max(sp.elapsed, 1e-9),
             "selfplay/nn_positions_per_sec": sp.nn_positions / max(sp.elapsed, 1e-9),
@@ -343,7 +351,8 @@ class AlphaZeroPipeline:
         # positions, above all after the short random openings). Results are identical, only faster.
         cand = Player("candidate", NeuralEvaluator(self.model, self.device, EVAL_CACHE), ev.simulations)
         best = Player("best", NeuralEvaluator(self.best_model, self.device, EVAL_CACHE), ev.simulations)
-        res = play_match(cand, best, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it)
+        res = play_match(cand, best, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it,
+                         game=self.game.name)
         self._save_games(f"eval_iter_{it:04d}.json", it, "evaluation",
                          [{"moves": r["moves"], "winner": r["winner"], "opening": r["opening"],
                            "players": ("candidate", f"best@{self.best_iteration}")[::r["a_colour"]]}
@@ -358,7 +367,8 @@ class AlphaZeroPipeline:
         out["eval/accepted"] = float(accepted)
         if ev.baseline == "rollout":
             base = Player("rollout", RolloutEvaluator(1, seed=it), ev.baseline_simulations)
-            res_b = play_match(cand, base, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves, seed=it + 1)
+            res_b = play_match(cand, base, cfg.mcts, cfg.game.board_size, ev.games, ev.opening_moves,
+                               seed=it + 1, game=self.game.name)
             log.info("eval  %s", res_b.summary("candidate", f"mcts-rollout-{ev.baseline_simulations}"))
             out["eval/vs_rollout_score"] = res_b.score
             out["eval/vs_rollout_elo"] = res_b.elo

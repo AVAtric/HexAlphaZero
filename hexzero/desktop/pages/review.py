@@ -7,10 +7,9 @@ from tkinter import ttk
 
 from .. import theme
 from ..theme import px
-from ..widgets import (EvalBar, HexBoard, LineChart, Tooltip, WrapLabel, board_from_moves, card, fill_tree, int_of,
-                       make_tree, move_name, pct, spin, time_ago)
+from ..widgets import EvalBar, LineChart, Tooltip, WrapLabel, card, fill_tree, int_of, make_tree, pct, spin, time_ago
 from ..app import Page
-from .common import PlayerChoice
+from .common import PlayerChoice, of_game
 
 KINDS = ["all", "play", "match", "tournament", "selfplay", "eval"]
 
@@ -22,6 +21,7 @@ class ReviewPage(Page):
         self.file: str | None = None
         self.data: dict | None = None
         self.game: dict | None = None
+        self.states: list = []      # position after each move of the open game
         self.ply = 0
         self.cache: dict[str, dict] = {}
         self.values: dict[int, float] = {}
@@ -71,7 +71,7 @@ class ReviewPage(Page):
         mid.columnconfigure(0, weight=1)
         self.title = ttk.Label(mid, text="Choose a file and a game", style="Page.H2.TLabel")
         self.title.grid(row=0, column=0, sticky="w", pady=(0, px(6)))
-        self.board = HexBoard(mid, 7)
+        self.board = self.view.board(mid)
         self.board.grid(row=1, column=0, sticky="nsew")
         self.eval_bar = EvalBar(mid)
         self.eval_bar.grid(row=2, column=0, sticky="ew", pady=(px(8), px(6)))
@@ -96,7 +96,7 @@ class ReviewPage(Page):
         box = card(right, "Analysis")
         box.pack(fill="x", pady=(0, px(10)))
         ttk.Label(box, text="Network", style="Small.TLabel").pack(anchor="w")
-        self.net = PlayerChoice(box, rollout=False, width=32, on_change=self._settings_changed)
+        self.net = PlayerChoice(box, rollout=False, width=32, on_change=self._settings_changed, game=self.view.name)
         self.net.pack(fill="x", pady=(px(2), px(6)))
         row = ttk.Frame(box)
         row.pack(fill="x")
@@ -119,7 +119,7 @@ class ReviewPage(Page):
         self.mistakes.pack(fill="x", pady=(px(6), 0))
         chart = card(right)
         chart.pack(fill="x")
-        self.chart = LineChart(chart, title="Win probability of X (click to jump)", height=170,
+        self.chart = LineChart(chart, title=f"{self.view.chart_title()} (click to jump)", height=170,
                                on_click=lambda x: self.set_ply(round(x)))
         self.chart.configure(width=px(330))
         self.chart.pack(fill="x")
@@ -130,7 +130,7 @@ class ReviewPage(Page):
 
         def done(d):
             self.net.set_checkpoints(d["checkpoints"])
-            self.library = d["library"]
+            self.library = of_game(d["library"], self.view.name)
             self._render_library()
             if file:
                 self.open_file(file)
@@ -165,9 +165,11 @@ class ReviewPage(Page):
                 self.files.selection_set(path)
                 self.files.see(path)
             rows = []
+            v = self.view
             for i, g in enumerate(data.get("games") or []):
-                p = g.get("players") or ["X", "O"]
-                res = {1: "X won", -1: "O won"}.get(g.get("winner"), "-")
+                p = g.get("players") or [v.player(1), v.player(-1)]
+                res = {1: f"{v.player(1)} won", -1: f"{v.player(-1)} won",
+                       0: "draw" if v.spec.draws else "-"}.get(g.get("winner"), "-")
                 rows.append((str(i), f"{p[0]} vs {p[1]}", [res, len(g["moves"])], ["muted"] if not g["moves"] else []))
             fill_tree(self.games, rows)
             if rows:
@@ -188,9 +190,11 @@ class ReviewPage(Page):
         self.game = self.data["games"][i]
         self.values, self.cache = {}, {}
         size = self.data["board_size"]
+        self.states = self.view.replay(self.game["moves"], size)
         self.board.set_size(size)
-        p = self.game.get("players") or ["X", "O"]
-        self.title.configure(text=f"{p[0]} (X) vs {p[1]} (O)")
+        v = self.view
+        p = self.game.get("players") or [v.player(1), v.player(-1)]
+        self.title.configure(text=f"{p[0]} ({v.player(1)}) vs {p[1]} ({v.player(-1)})")
         if self.net.size() != size:
             nets = [o for o in self.net.options if o[2] == size]
             if nets:
@@ -293,6 +297,8 @@ class ReviewPage(Page):
             self.cache[cache_key] = a
             if a.get("value") is not None:
                 self.values[ply] = a["value"] * a["to_play"]
+            elif "value" not in a:  # the game is over here: the result itself (a draw is 0)
+                self.values[ply] = float(a.get("winner") or 0)
             done(a)
 
         def failed(exc):
@@ -301,8 +307,9 @@ class ReviewPage(Page):
 
         # ``key`` lets a newer request replace an older one (stepping through the game); the whole-game
         # analysis passes none, so none of its steps can be dropped
-        self.app.tasks.run(lambda: self.s.analyzer.analyse(net, size, moves, sims), finished, failed, key=key,
-                           heavy=True)
+        game_name = self.view.name
+        self.app.tasks.run(lambda: self.s.analyzer.analyse(net, size, moves, sims, game=game_name), finished, failed,
+                           key=key, heavy=True)
 
     def analyse_current(self) -> None:
         if not self.game or not self.net.get_spec() or self.net.size() != self.data["board_size"]:
@@ -346,8 +353,8 @@ class ReviewPage(Page):
             child.destroy()
         swings = []
         for ply in range(len(game["moves"])):
-            if ply in self.values and ply + 1 in self.values:
-                mover = 1 if ply % 2 == 0 else -1
+            if ply in self.values and ply + 1 in self.values and ply < len(self.states):
+                mover = self.states[ply].to_play
                 swings.append((ply, (self.values[ply] - self.values[ply + 1]) * mover / 2))
         bad = sorted((s for s in swings if s[1] > 0.15), key=lambda s: -s[1])[:5]
         if not bad:
@@ -356,7 +363,8 @@ class ReviewPage(Page):
         ttk.Label(self.mistakes, text="Biggest mistakes (drop of the mover's win chance):", style="Bold.TLabel").pack(anchor="w")
         size = self.data["board_size"]
         for ply, loss in bad:
-            text = f"{ply + 1}. {'O' if ply % 2 else 'X'} {move_name(game['moves'][ply], size)}   -{100 * loss:.0f}%"
+            mover = self.view.player(self.states[ply].to_play)
+            text = f"{ply + 1}. {mover} {self.view.move_name(game['moves'][ply], size)}   -{100 * loss:.0f}%"
             ttk.Button(self.mistakes, text=text, style="Small.TButton",
                        command=lambda p=ply: (self.heat.set(True), self.set_ply(p))).pack(anchor="w", pady=px(1))
 
@@ -364,31 +372,32 @@ class ReviewPage(Page):
     def render(self) -> None:
         if not self.game:
             return
-        size, moves = self.data["board_size"], self.game["moves"][:self.ply]
-        labels = [""] * (size * size)
-        for i, m in enumerate(moves):
-            labels[m] = str(i + 1)
+        size, moves, view = self.data["board_size"], self.game["moves"][:self.ply], self.view
+        state = self.states[min(self.ply, len(self.states) - 1)]
+        labels = view.labels_of_moves(moves, size)
         a = self.cache.get(self._key_for(self.ply)) if self.heat.get() else None
         heat = None
         if a and a.get("visits"):
             mx = max(max(a["visits"]), 1e-9)
             heat = [v / mx for v in a["visits"]]
-            labels = [l or (f"{round(100 * v)}" if v >= 0.03 else "") for l, v in zip(labels, a["visits"])]
+            if labels is not None:
+                labels = [l or (f"{round(100 * v)}" if v >= 0.03 else "") for l, v in zip(labels, a["visits"])]
         elif a and a.get("prior"):
             mx = max(max(a["prior"]), 1e-9)
             heat = [v / mx for v in a["prior"]]
         winner = self.game.get("winner") if self.ply == len(self.game["moves"]) else 0
-        self.board.render(board=board_from_moves(moves, size), last=moves[-1] if moves else None, winner=winner,
-                          labels=labels, heat=heat, to_play=-1 if self.ply % 2 else 1)
+        self.board.render(board=state.board, last=moves[-1] if moves else None, winner=winner,
+                          labels=labels, heat=heat, to_play=state.to_play)
         self.eval_bar.set(self.values.get(self.ply))
-        if a and a.get("winner"):
-            self.info_big.configure(text=f"{'X' if a['winner'] == 1 else 'O'} has won",
-                                    foreground=theme.X_COLOUR if a["winner"] == 1 else theme.O_COLOUR)
+        move_name = view.move_name
+        if a and "value" not in a and state.is_terminal():
+            self.info_big.configure(text=view.result_text(state.winner, a["num_moves"]).split(" after")[0],
+                                    foreground=view.colour(state.winner) if state.winner else theme.TEXT)
             self.info.configure(text=f"after {a['num_moves']} moves", foreground=theme.MUTED)
         elif a:
-            side = "X" if a["to_play"] == 1 else "O"
+            side = view.player(a["to_play"])
             self.info_big.configure(text=f"{50 * (a['value'] + 1):.1f}%" if a.get("value") is not None else "-",
-                                    foreground=theme.X_COLOUR if side == "X" else theme.O_COLOUR)
+                                    foreground=view.colour(a["to_play"]))
             nxt = self.game["moves"][self.ply] if self.ply < len(self.game["moves"]) else None
             text = f"win chance of {side}, who is to move."
             if a.get("top"):
@@ -405,4 +414,5 @@ class ReviewPage(Page):
 
     def _draw_chart(self) -> None:
         pts = sorted((k, (v + 1) / 2) for k, v in self.values.items())
-        self.chart.set([("P(X wins)", pts, theme.X_COLOUR)], y_min=0, y_max=1, ref=[0.5], x_label="move")
+        self.chart.set([(f"P({self.view.player(1)} wins)", pts, theme.X_COLOUR)], y_min=0, y_max=1, ref=[0.5],
+                       x_label="move")

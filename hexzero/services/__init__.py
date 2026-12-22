@@ -37,6 +37,8 @@ class Services:
     def run_detail(self, name: str) -> dict:
         return {**self.ws.run_detail(name), "pending_device": self.training.pending_device.get(name)}
 
-    def save_game(self, title: str, size: int, moves: list[int], winner: int, players: list[str]) -> str:
+    def save_game(self, title: str, size: int, moves: list[int], winner: int, players: list[str],
+                  game: str = "hex") -> str:
         return self.ws.save_games("play", title, size,
-                                  [{"moves": moves, "winner": winner, "players": players, "opening": 0}])
+                                  [{"moves": moves, "winner": winner, "players": players, "opening": 0}],
+                                  game=game)

@@ -12,18 +12,20 @@ from .fileio import replace_file
 class ReplayBuffer:
     """Stores canonical training samples.
 
-    * ``planes``: ``(2, n, n)`` int8 (own / opponent stones, canonical orientation)
-    * ``policy``: ``(n*n,)`` float32 MCTS visit distribution (canonical indices)
+    * ``planes``: ``(P, n, n)`` int8 compact canonical planes of the game (Hex: own / opponent stones)
+    * ``policy``: ``(A,)`` float32 MCTS visit distribution over the canonical actions
     * ``value``:  float32 target from the perspective of the player to move
     * ``iteration``: int32 self-play iteration that produced the sample
     """
 
-    def __init__(self, capacity: int, board_size: int):
+    def __init__(self, capacity: int, board_size: int, planes: int = 2, actions: int | None = None,
+                 symmetry: str = "rot180"):
         self.capacity = capacity
         self.board_size = board_size
+        self.symmetry = symmetry
         n = board_size
-        self.planes = np.zeros((capacity, 2, n, n), dtype=np.int8)
-        self.policy = np.zeros((capacity, n * n), dtype=np.float32)
+        self.planes = np.zeros((capacity, planes, n, n), dtype=np.int8)
+        self.policy = np.zeros((capacity, actions or n * n), dtype=np.float32)
         self.value = np.zeros(capacity, dtype=np.float32)
         self.iteration = np.full(capacity, -1, dtype=np.int32)
         self.size = 0
@@ -62,7 +64,7 @@ class ReplayBuffer:
         planes = self.planes[pick]
         policy = self.policy[pick]
         value = self.value[pick]
-        if augment:
+        if augment and self.symmetry == "rot180":
             # 180-degree rotation keeps every edge assignment; it reverses the flat index order.
             flip = rng.random(batch_size) < 0.5
             if flip.any():
@@ -96,6 +98,8 @@ class ReplayBuffer:
         with np.load(path) as data:
             if int(data["board_size"]) != self.board_size:
                 raise ValueError("replay buffer board size mismatch")
+            if data["planes"].shape[1:] != self.planes.shape[1:] or data["policy"].shape[1:] != self.policy.shape[1:]:
+                raise ValueError("the replay buffer belongs to another game")
             self.size = self.pos = 0
             count = len(data["value"])
             keep = slice(max(0, count - self.capacity), count)

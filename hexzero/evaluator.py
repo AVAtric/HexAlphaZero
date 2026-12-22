@@ -17,12 +17,12 @@ from typing import Protocol
 import numpy as np
 import torch
 
-from .game import HexState
+from .games import GameState
 from .network import HexNet, build_input
 
 
 class Evaluator(Protocol):
-    def evaluate(self, states: Sequence[HexState]) -> tuple[np.ndarray, np.ndarray]: ...
+    def evaluate(self, states: Sequence[GameState]) -> tuple[np.ndarray, np.ndarray]: ...
 
 
 class NeuralEvaluator:
@@ -38,15 +38,16 @@ class NeuralEvaluator:
         self.cache_hits = 0
 
     @torch.inference_mode()
-    def evaluate(self, states: Sequence[HexState]) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate(self, states: Sequence[GameState]) -> tuple[np.ndarray, np.ndarray]:
         num = len(states)
-        n2 = states[0].geo.num_cells
+        n2 = states[0].num_actions
         priors = np.empty((num, n2), dtype=np.float32)
         values = np.empty(num, dtype=np.float32)
         self.positions += num
 
         keys: list[bytes] = []
         planes: list[np.ndarray] = []
+        masks: list[np.ndarray] = []
         misses: list[list[int]] = []  # per position to evaluate: the batch entries that need it
         pending: dict[bytes, int] = {}
         for i, s in enumerate(states):
@@ -67,6 +68,7 @@ class NeuralEvaluator:
                 pending[key] = len(keys)
                 keys.append(key)
                 planes.append(enc)
+                masks.append(s.policy_to_canonical(s.legal_mask()))
                 misses.append([i])
 
         if misses:
@@ -75,8 +77,8 @@ class NeuralEvaluator:
                 self.model.eval()
             x = build_input(torch.from_numpy(np.stack(planes))).to(self.device)
             logits, value = self.model(x)
-            own, opp = x[:, 0].flatten(1), x[:, 1].flatten(1)
-            logits = logits.float().masked_fill((own + opp) > 0, float("-inf"))
+            legal = torch.from_numpy(np.stack(masks)).to(self.device)
+            logits = logits.float().masked_fill(~legal, float("-inf"))
             canon = torch.softmax(logits, dim=1).cpu().numpy()
             vals = value.float().cpu().numpy()
             for j, entries in enumerate(misses):
@@ -93,7 +95,7 @@ class NeuralEvaluator:
 class UniformEvaluator:
     """Uniform priors, neutral value. Useful for tests."""
 
-    def evaluate(self, states: Sequence[HexState]) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate(self, states: Sequence[GameState]) -> tuple[np.ndarray, np.ndarray]:
         masks = np.stack([s.legal_mask() for s in states]).astype(np.float32)
         return masks / masks.sum(axis=1, keepdims=True), np.zeros(len(states), dtype=np.float32)
 
@@ -109,10 +111,10 @@ class RolloutEvaluator:
         self.rollouts = rollouts
         self.rng = random.Random(seed)
 
-    def evaluate(self, states: Sequence[HexState]) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate(self, states: Sequence[GameState]) -> tuple[np.ndarray, np.ndarray]:
         priors, _ = UniformEvaluator().evaluate(states)
         values = np.empty(len(states), dtype=np.float32)
         for i, s in enumerate(states):
             total = sum(s.random_playout_winner(self.rng) for _ in range(self.rollouts))
-            values[i] = s.to_play * total / self.rollouts
+            values[i] = s.to_play * total / self.rollouts  # a draw counts 0
         return priors, values

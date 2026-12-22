@@ -81,6 +81,7 @@ class HexState:
     """A mutable Hex position. ``copy()`` is cheap (one list copy)."""
 
     __slots__ = ("size", "geo", "board", "to_play", "winner", "num_moves", "last_move")
+    game = "hex"
 
     def __init__(self, size: int = 7):
         self.geo = get_geometry(size)
@@ -109,6 +110,10 @@ class HexState:
 
     def is_terminal(self) -> bool:
         return self.winner != 0
+
+    def terminal_value(self) -> float:
+        """Outcome for the player to move in a finished game: Hex has no draws, so always -1."""
+        return float(self.winner * self.to_play)
 
     def legal_actions(self) -> list[int]:
         if self.winner:

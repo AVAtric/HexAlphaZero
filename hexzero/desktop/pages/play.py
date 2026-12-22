@@ -7,13 +7,16 @@ from tkinter import ttk
 
 from .. import theme
 from ..theme import px
-from ..widgets import (EvalBar, HexBoard, LineChart, ScrollFrame, Tooltip, WrapLabel, board_from_moves, card, int_of,
-                       labelled, move_name, pct, spin, winner_of)
+from ..boards import MoveInput
+from ..widgets import (EvalBar, LineChart, ScrollFrame, Tooltip, WrapLabel, card, int_of, labelled, pct, size_box,
+                       spin)
 from ..app import Page
-from .common import PlayerChoice, clamp_size, run_checkpoint
+from .common import PlayerChoice, run_checkpoint
 
-MODES = [("human-x", "You play X (first move)"), ("human-o", "You play O"), ("ava", "Agent vs agent"),
-         ("hvh", "Two people (with analysis)")]
+
+def modes(view) -> list[tuple[str, str]]:
+    return [("human-x", f"You play {view.player(1)} (first move)"), ("human-o", f"You play {view.player(-1)}"),
+            ("ava", "Agent vs agent"), ("hvh", "Two people (with analysis)")]
 
 
 def normalise(values: list[float]) -> list[float]:
@@ -24,8 +27,11 @@ def normalise(values: list[float]) -> list[float]:
 class PlayPage(Page):
     def __init__(self, app, parent):
         super().__init__(app, parent)
-        self.size = 7
+        self.size = self.view.spec.default_size
+        self.modes = modes(self.view)
+        self.input = MoveInput(self.view.spec)
         self.moves: list[int] = []
+        self.states = self.view.replay([], self.size)  # position after each move
         self.values: dict[int, float] = {}  # ply -> value for X
         self.analysis: dict | None = None    # {"ply", "data"} of the current position
         self.last_search: dict | None = None
@@ -50,24 +56,26 @@ class PlayPage(Page):
         ttk.Label(body, text="Play", style="Page.Title.TLabel").pack(anchor="w", pady=(0, px(10)))
         box = card(body, "Game")
         box.pack(fill="x")
-        self.mode = tk.StringVar(value=MODES[0][1])
-        mode = labelled(box, "Mode", lambda p: ttk.Combobox(p, textvariable=self.mode, values=[m[1] for m in MODES],
+        self.mode = tk.StringVar(value=self.modes[0][1])
+        mode = labelled(box, "Mode", lambda p: ttk.Combobox(p, textvariable=self.mode, values=[m[1] for m in self.modes],
                                                             state="readonly"))
         mode.box.pack(fill="x", pady=(0, px(6)))
         mode.bind("<<ComboboxSelected>>", lambda e: self._mode_changed())
         self.agent_a_label = ttk.Label(box, text="Agent", style="Small.TLabel")
         self.agent_a_label.pack(anchor="w")
-        self.agent_a = PlayerChoice(box, rollout=True, random=True, width=26, on_change=lambda: self._agent_changed(self.agent_a))
+        game = self.view.name
+        self.agent_a = PlayerChoice(box, rollout=True, random=True, width=26, game=game,
+                                    on_change=lambda: self._agent_changed(self.agent_a))
         self.agent_a.pack(fill="x", pady=(px(2), px(6)))
         self.agent_b_box = ttk.Frame(box)
-        ttk.Label(self.agent_b_box, text="Agent O", style="Small.TLabel").pack(anchor="w")
-        self.agent_b = PlayerChoice(self.agent_b_box, rollout=True, random=True, width=26,
+        ttk.Label(self.agent_b_box, text=f"Agent {self.view.player(-1)}", style="Small.TLabel").pack(anchor="w")
+        self.agent_b = PlayerChoice(self.agent_b_box, rollout=True, random=True, width=26, game=game,
                                     on_change=lambda: self._agent_changed(self.agent_b))
         self.agent_b.pack(fill="x", pady=(px(2), px(6)))
         row = ttk.Frame(box)
         row.pack(fill="x", pady=(0, px(6)))
-        self.size_var = tk.StringVar(value="7")
-        size = labelled(row, "Board size", lambda p: spin(p, self.size_var, 3, 19, width=5))
+        self.size_var = tk.StringVar(value=str(self.size))
+        size = labelled(row, "Board size", lambda p: size_box(p, self.size_var, self.view.spec.sizes))
         size.configure(command=self.new_game)
         size.bind("<Return>", lambda e: self.new_game())
         size.box.pack(side="left", padx=(0, px(10)))
@@ -94,8 +102,7 @@ class PlayPage(Page):
         self.msg.pack(fill="x", pady=(px(6), 0))
         rules = card(body, "Rules")
         rules.pack(fill="x", pady=(px(12), 0))
-        WrapLabel(rules, style="Muted.TLabel", text="Players place stones in turn. X (red) moves first and wins by "
-                  "connecting the left and right edges, O (blue) by connecting top and bottom. Hex has no draws.").pack(fill="x")
+        WrapLabel(rules, style="Muted.TLabel", text=self.view.spec.rules).pack(fill="x")
 
     def _build_board(self) -> None:
         mid = ttk.Frame(self, style="Page.TFrame")
@@ -104,7 +111,7 @@ class PlayPage(Page):
         mid.columnconfigure(0, weight=1)
         self.turn = ttk.Label(mid, text="", style="Page.H2.TLabel")
         self.turn.grid(row=0, column=0, sticky="w", pady=(0, px(6)))
-        self.board = HexBoard(mid, self.size, on_click=self._clicked)
+        self.board = self.view.board(mid, self.size, on_click=self._clicked)
         self.board.grid(row=1, column=0, sticky="nsew")
         self.eval_bar = EvalBar(mid)
         self.eval_bar.grid(row=2, column=0, sticky="ew", pady=(px(8), px(6)))
@@ -138,7 +145,7 @@ class PlayPage(Page):
         self.pv.pack(fill="x", pady=(px(6), 0))
         chart = card(body)
         chart.pack(fill="x", pady=(0, px(10)))
-        self.chart = LineChart(chart, title="Win probability of X", height=160)
+        self.chart = LineChart(chart, title=self.view.chart_title(), height=160)
         self.chart.pack(fill="x")
         self.control = card(body, "Control room", "what the AI thinks while it searches")
         self.control.pack(fill="x")
@@ -155,8 +162,8 @@ class PlayPage(Page):
         boards.pack(fill="x")
         boards.columnconfigure(0, weight=1)
         boards.columnconfigure(1, weight=1)
-        self.cr_prior = HexBoard(boards, 7, coords=False, height=px(150), min_radius=4, background=theme.PANEL)
-        self.cr_visits = HexBoard(boards, 7, coords=False, height=px(150), min_radius=4, background=theme.PANEL)
+        self.cr_prior = self.view.board(boards, coords=False, height=px(150), min_radius=4, background=theme.PANEL)
+        self.cr_visits = self.view.board(boards, coords=False, height=px(150), min_radius=4, background=theme.PANEL)
         self.cr_prior.grid(row=0, column=0, sticky="ew")
         self.cr_visits.grid(row=0, column=1, sticky="ew")
         ttk.Label(boards, text="Intuition: the network alone", style="Small.TLabel").grid(row=1, column=0)
@@ -181,22 +188,38 @@ class PlayPage(Page):
 
     # ------------------------------------------------------------ state
     def mode_key(self) -> str:
-        return next((k for k, text in MODES if text == self.mode.get()), "human-x")
+        return next((k for k, text in self.modes if text == self.mode.get()), "human-x")
+
+    @property
+    def state(self):
+        return self.states[-1]
 
     def to_play(self) -> int:
-        return 1 if len(self.moves) % 2 == 0 else -1
+        return self.state.to_play
 
-    def board_values(self) -> list[int]:
-        return board_from_moves(self.moves, self.size)
+    def over(self) -> bool:
+        return self.state.is_terminal()
 
     def winner(self) -> int:
-        return winner_of(self.board_values(), self.size)
+        return self.state.winner
+
+    def push(self, action: int) -> None:
+        nxt = self.state.copy()
+        nxt.play(int(action))
+        self.moves.append(int(action))
+        self.states.append(nxt)
+        self.input.reset()
+
+    def pop(self) -> None:
+        self.moves.pop()
+        self.states.pop()
+        self.input.reset()
 
     def human_colour(self) -> int:
         return {"human-x": 1, "human-o": -1, "hvh": self.to_play()}.get(self.mode_key(), 0)
 
     def human_turn(self) -> bool:
-        return not self.winner() and self.human_colour() == self.to_play()
+        return not self.over() and self.human_colour() == self.to_play()
 
     def agent_for(self, player: int) -> str:
         if self.mode_key() == "ava" and player == -1:
@@ -216,7 +239,7 @@ class PlayPage(Page):
             if run and not want:
                 self.app.notify(f'"{run}" has no checkpoint yet: wait for its first iteration.', "warn")
             if want and self.agent_a.set_spec(want):
-                self.mode.set(MODES[0][1])
+                self.mode.set(self.modes[0][1])
                 self._mode_changed(start=False)
                 self.size_var.set(str(self.agent_a.size() or self.size))
                 self.new_game()
@@ -237,9 +260,11 @@ class PlayPage(Page):
     # ------------------------------------------------------------ game flow
     def new_game(self) -> None:
         self.token += 1
-        self.size = clamp_size(self.size_var.get(), self.size)
+        self.size = self.view.clamp_size(self.size_var.get(), self.size)
         self.size_var.set(str(self.size))
         self.moves, self.values = [], {}
+        self.states = self.view.replay([], self.size)
+        self.input.reset()
         self.analysis = self.last_search = None
         self.paused = False
         self.board.set_size(self.size)
@@ -255,7 +280,7 @@ class PlayPage(Page):
         mode = self.mode_key()
         if mode == "ava":
             self.agent_b_box.pack(fill="x", after=self.agent_a)
-            self.agent_a_label.configure(text="Agent X")
+            self.agent_a_label.configure(text=f"Agent {self.view.player(1)}")
         else:
             self.agent_b_box.pack_forget()
             self.agent_a_label.configure(text="Analysis engine" if mode == "hvh" else "Agent")
@@ -289,19 +314,23 @@ class PlayPage(Page):
         self.after_move()
 
     def _clicked(self, idx: int) -> None:
-        if not self.human_turn() or self.board_values()[idx] != 0:
+        if not self.human_turn():
+            return
+        action = self.input.click(self.state, idx)
+        if action is None:  # a piece was selected (checkers) or the cell is taken
+            self.render()
             return
         self.token += 1
-        self.moves.append(idx)
+        self.push(action)
         self.after_move()
 
     def undo(self) -> None:
         self.token += 1
         if not self.moves:
             return
-        self.moves.pop()
-        if self.mode_key() in ("human-x", "human-o") and self.moves and not self.human_turn():
-            self.moves.pop()
+        self.pop()
+        while self.mode_key() in ("human-x", "human-o") and self.moves and not self.human_turn():
+            self.pop()  # the agent's reply (several moves for a checkers multi-capture)
         self.values = {k: v for k, v in self.values.items() if k <= len(self.moves)}
         self.analysis = None
         if self.mode_key() == "ava":
@@ -309,21 +338,23 @@ class PlayPage(Page):
         self.after_move()
 
     def hint(self) -> None:
-        if self.winner():
+        if self.over():
             return
+
         def done(d):
             if d:
                 self.heat.set(True)
                 self.render()
-                self.app.notify(f"Suggested move: {move_name(d['best'], self.size)}", "ok")
+                self.app.notify(f"Suggested move: {self.view.move_name(d['best'], self.size)}", "ok")
         self.analyse(self.agent_for(self.to_play()) or self.agent_a.get_spec(), done)
 
     def save(self) -> None:
         mode = self.mode_key()
         a, b = self.agent_a.label(), self.agent_b.label()
         players = {"human-x": ["you", a], "human-o": [a, "you"], "ava": [a, b]}.get(mode, ["human", "human"])
-        moves, size, winner = list(self.moves), self.size, self.winner()
-        self.app.tasks.run(lambda: self.s.save_game(f"{players[0]} vs {players[1]}", size, moves, winner, players),
+        moves, size, winner, game = list(self.moves), self.size, self.winner(), self.view.name
+        self.app.tasks.run(lambda: self.s.save_game(f"{players[0]} vs {players[1]}", size, moves, winner, players,
+                                                    game),
                            lambda path: self.app.notify(f"Saved to {path} (open it in Game review).", "ok"))
 
     def analyse(self, player: str, done) -> None:
@@ -343,6 +374,8 @@ class PlayPage(Page):
             self.analysis = self.last_search = {"ply": ply, "data": data}
             if data.get("value") is not None:
                 self.values[ply] = data["value"] * data["to_play"]
+            elif "value" not in data:  # the game is over: the result itself (a draw is 0)
+                self.values[ply] = float(data.get("winner") or 0)
             self.msg.configure(text="")
             done(data)
 
@@ -352,15 +385,15 @@ class PlayPage(Page):
                 self.msg.configure(text=str(exc), foreground=theme.BAD)
                 self.render()
 
-        self.app.tasks.run(lambda: self.s.analyzer.analyse(player, size, moves, sims, None, None, None, detail),
+        game = self.view.name
+        self.app.tasks.run(lambda: self.s.analyzer.analyse(player, size, moves, sims, None, None, None, detail, game),
                            finished, failed, key="play-analyse", heavy=True)
 
     def after_move(self) -> None:
         self.thinking = False
         self.render()
-        w = self.winner()
-        if w:
-            self.app.notify(f"{'X' if w == 1 else 'O'} wins after {len(self.moves)} moves.", "ok")
+        if self.over():
+            self.app.notify(self.view.result_text(self.winner(), len(self.moves)) + ".", "ok")
             return
         mode = self.mode_key()
         if self.human_turn():
@@ -378,7 +411,7 @@ class PlayPage(Page):
 
             def move():
                 if token == self.token and not (mode == "ava" and self.paused):
-                    self.moves.append(int(d["best"]))
+                    self.push(int(d["best"]))
                     self.after_move()
             self.after(delay, move)
 
@@ -386,41 +419,46 @@ class PlayPage(Page):
 
     # ------------------------------------------------------------ rendering
     def render(self) -> None:
-        w = self.winner()
+        over, w, v = self.over(), self.winner(), self.view
         n = self.size
+        hex_game = v.name == "hex"
         current = self.analysis["data"] if self.analysis and self.analysis["ply"] == len(self.moves) else None
-        heat = current is not None and self.heat.get() and current.get("visits") and not w
-        self.board.render(board=self.board_values(), last=self.moves[-1] if self.moves else None, winner=w,
+        heat = current is not None and self.heat.get() and current.get("visits") and not over
+        self.board.render(board=self.state.board, last=self.moves[-1] if self.moves else None, winner=w,
                           clickable=self.human_turn(), to_play=self.to_play(),
                           heat=normalise(current["visits"]) if heat else None,
-                          labels=[f"{round(100 * v)}" if v >= 0.03 else "" for v in current["visits"]] if heat else None,
+                          labels=[f"{round(100 * x)}" if x >= 0.03 else "" for x in current["visits"]]
+                          if heat and hex_game else None,
                           pv=(current.get("pv") or [])[:6] if heat else [],
-                          tooltips=self._tooltips(current) if heat else None)
-        if w:
-            self.turn.configure(text=f"{'X' if w == 1 else 'O'} wins after {len(self.moves)} moves",
-                                foreground=theme.X_COLOUR if w == 1 else theme.O_COLOUR)
+                          tooltips=self._tooltips(current) if heat and hex_game else None,
+                          **self.input.decorations(self.state, self.human_turn()))
+        if over:
+            self.turn.configure(text=v.result_text(w, len(self.moves)),
+                                foreground=v.colour(w) if w else theme.TEXT)
         else:
-            side = "X" if self.to_play() == 1 else "O"
+            side = v.player(self.to_play())
             who = " (you)" if self.human_turn() else "" if self.mode_key() == "hvh" else \
                 " (paused)" if self.mode_key() == "ava" and self.paused else " (agent thinking...)"
-            self.turn.configure(text=f"{side} to move{who}" + ("  -  analysing..." if self.thinking and self.human_turn() else ""),
-                                foreground=theme.X_COLOUR if side == "X" else theme.O_COLOUR)
-        self.eval_bar.set(float(w) if w else self._latest_value())
+            more = "  -  capture again" if getattr(self.state, "chain", -1) >= 0 else ""
+            self.turn.configure(text=f"{side} to move{who}{more}" + ("  -  analysing..." if self.thinking and self.human_turn() else ""),
+                                foreground=v.colour(self.to_play()))
+        self.eval_bar.set(float(w) if over else self._latest_value())
         self.move_list.configure(state="normal")
         self.move_list.delete("1.0", "end")
         for i, m in enumerate(self.moves):
-            self.move_list.insert("end", f"{i + 1}.{move_name(m, n)} ", "o" if i % 2 else "x")
+            mover = self.states[i].to_play
+            self.move_list.insert("end", f"{i + 1}.{v.move_name(m, n)} ", "x" if mover == 1 else "o")
         self.move_list.configure(state="disabled")
         self.move_list.see("end")
         pts = sorted((k, (v + 1) / 2) for k, v in self.values.items())
-        self.chart.set([("P(X wins)", pts, theme.X_COLOUR)], y_min=0, y_max=1, ref=[0.5], x_label="move")
+        self.chart.set([(f"P({v.player(1)} wins)", pts, theme.X_COLOUR)], y_min=0, y_max=1, ref=[0.5], x_label="move")
         self.pause_button.configure(text="Resume" if self.paused else "Pause",
-                                    state="normal" if self.mode_key() == "ava" and not w else "disabled")
+                                    state="normal" if self.mode_key() == "ava" and not over else "disabled")
         shown, caption = current, ""
-        if shown is None and self.last_search and self.last_search["ply"] < len(self.moves) and not w:
+        if shown is None and self.last_search and self.last_search["ply"] < len(self.moves) and not over:
             ply = self.last_search["ply"]
             shown = self.last_search["data"]
-            caption = f"Search before move {ply + 1} ({move_name(self.moves[ply], n)} was played):"
+            caption = f"Search before move {ply + 1} ({v.move_name(self.moves[ply], n)} was played):"
         self._render_info(shown, caption)
         entry = self.analysis if current is not None else self.last_search if shown is not None else None
         self._render_control_room(entry)
@@ -448,20 +486,19 @@ class PlayPage(Page):
             self.info_text.configure(text="No analysis for this position yet.")
             self.pv.configure(text="")
             return
-        side = "X" if d["to_play"] == 1 else "O"
+        side = self.view.player(d["to_play"])
         self.info_caption.configure(text=caption)
-        self.info_big.configure(text=f"{50 * (d['value'] + 1):.1f}%",
-                                foreground=theme.X_COLOUR if side == "X" else theme.O_COLOUR)
+        self.info_big.configure(text=f"{50 * (d['value'] + 1):.1f}%", foreground=self.view.colour(d["to_play"]))
         speed = f", {d['seconds']:.2f} s" if d.get("seconds") else ""
         self.info_text.configure(text=f"win probability for {side} ({d.get('simulations', 0)} simulations{speed})")
         if not details:
             self.pv.configure(text='Tick "Show what the agent thinks" to see the moves it considers.')
             return
         for t in (d.get("top") or [])[:6]:
-            self.top_table.insert("", "end", text=move_name(t["move"], self.size),
+            self.top_table.insert("", "end", text=self.view.move_name(t["move"], self.size),
                                   values=(pct(t["share"]), pct(t["prior"]), "-" if t["q"] is None else f"{50 * (t['q'] + 1):.1f}"))
         pv = d.get("pv") or []
-        self.pv.configure(text="Expected line: " + " ".join(move_name(m, self.size) for m in pv) if pv else "")
+        self.pv.configure(text="Expected line: " + " ".join(self.view.move_name(m, self.size) for m in pv) if pv else "")
 
     def _render_control_room(self, entry: dict | None) -> None:
         if not self.app.expert.get():
@@ -478,8 +515,8 @@ class PlayPage(Page):
         self._cr_shown = d
         self.cr_note.pack_forget()
         self.cr_content.pack(fill="x")
-        n, side = self.size, "X" if d["to_play"] == 1 else "O"
-        base = board_from_moves(self.moves[:entry["ply"]], n)
+        n, side, move_name = self.size, self.view.player(d["to_play"]), self.view.move_name
+        base = self.states[entry["ply"]].board if entry["ply"] < len(self.states) else self.state.board
         for b in (self.cr_prior, self.cr_visits):
             b.set_size(n)
         self.cr_prior.render(board=base, heat=normalise(d["prior"]), to_play=d["to_play"])
@@ -490,7 +527,7 @@ class PlayPage(Page):
         self.cr_stats.set([(f"Win chance {side}", win(d["value"])), ("Network alone", win(d["net_value"])),
                            ("Positions / s", f"{sps:,}"), ("Tree: nodes, depth", f"{d['tree']['nodes']}, {d['tree']['depth']}")])
         self.cr_trace.set([(f"win chance {side}", [(t["simulations"], (t["value"] + 1) / 2) for t in d["trace"]],
-                            theme.X_COLOUR if d["to_play"] == 1 else theme.O_COLOUR)],
+                            self.view.colour(d["to_play"]))],
                           y_min=0, y_max=1, ref=[0.5], x_label="simulations")
         switches = [f"{move_name(a['best'], n)} -> {move_name(b['best'], n)} after {b['simulations']}"
                     for a, b in zip(d["trace"], d["trace"][1:]) if a["best"] != b["best"]]
@@ -501,7 +538,8 @@ class PlayPage(Page):
         for line in d.get("lines") or []:
             row = ttk.Frame(self.cr_lines)
             row.pack(fill="x", pady=px(1))
-            ttk.Label(row, text=move_name(line["move"], n), style="Bold.TLabel", width=4).pack(side="left")
+            ttk.Label(row, text=move_name(line["move"], n), style="Bold.TLabel",
+                      width=4 if self.view.name == "hex" else 6).pack(side="left")
             bar = tk.Canvas(row, width=px(60), height=px(8), background=theme.BORDER, highlightthickness=0)
             bar.create_rectangle(0, 0, px(60) * line["share"], px(8), fill=theme.ACCENT, outline="")
             bar.pack(side="left", padx=px(4))
