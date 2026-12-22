@@ -10,7 +10,7 @@ from importlib import import_module
 
 from .base import GameSpec, GameState, Look, Planning
 
-GAME_MODULES = ("hex", "checkers", "chess", "reversi")   # the order of the game chooser
+GAME_MODULES = ("hex", "checkers", "chess", "reversi", "gomoku")   # the order of the game chooser
 DEFAULT_GAME = "hex"
 
 GAMES: dict[str, GameSpec] = {}

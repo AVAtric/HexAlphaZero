@@ -182,6 +182,10 @@ class SquareBoard(tk.Canvas):
         for idx, v in enumerate(board):
             if v:
                 self._piece(v, *self.center(idx), s)
+        for idx in st.get("win_line") or ():  # the stones that won (five in a row): a white ring
+            cx, cy = self.center(idx)
+            d = s * look.piece_fill * 0.56
+            self.create_oval(cx - d, cy - d, cx + d, cy + d, outline="#ffffff", width=max(2, round(s * 0.07)))
         for t in targets:
             cx, cy = self.center(t)
             if board[t]:  # a capture: a ring around the piece
@@ -378,6 +382,11 @@ class GameView:
                 break
             out.append(state.copy())
         return out
+
+    def winning_line(self, state) -> tuple[int, ...]:
+        """The stones that decided the game (a line of five), for the board."""
+        line = getattr(state, "winning_line", None)
+        return tuple(line()) if line is not None and state.is_terminal() else ()
 
     def check_square(self, state) -> int | None:
         """The square of a king in check (chess), for the board."""

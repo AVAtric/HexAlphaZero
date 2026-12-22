@@ -3,6 +3,14 @@
 The release workflow publishes the section of a version as its GitHub release notes.
 
 ## Unreleased
+- **Gomoku**: HexAlphaZero now also learns freestyle Gomoku (five or more in a row win, a full board is
+  a draw) on boards from 7x7 to 19x19 (9x9, 11x11, 13x13 and 15x15 in the window). Templates `gomoku9`
+  and `gomoku15`; the wizard, time estimates and the learning engine know the new game. Training data
+  is augmented by all eight symmetries of the square, and the rollout baseline plays most of its
+  random moves next to existing stones.
+- The board marks the line that won a game (Gomoku), in play, review and the explorer.
+- **Hex stones** are larger: like the stones of Checkers, Reversi and Gomoku they now cover the same
+  share of their cell (measured on the visible stone, between two opposite sides of the hexagon).
 - Windows: a run's status read while the training process rewrote it could briefly show the run as
   started by an old version; the read is now retried.
 

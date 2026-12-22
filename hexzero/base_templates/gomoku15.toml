@@ -1,0 +1,42 @@
+# AlphaZero for freestyle Gomoku on the standard 15x15 board.
+run_name = "gomoku15"
+seed = 0
+
+[game]
+name = "gomoku"
+board_size = 15
+
+[model]
+channels = 64
+blocks = 6
+
+[mcts]
+num_simulations = 200
+fast_simulations = 48
+full_search_prob = 0.25
+dirichlet_alpha = 0.05
+leaf_batch_size = 8
+
+[selfplay]
+games_per_iteration = 128
+concurrent_games = 32
+num_workers = -1
+temperature_moves = 4
+
+[train]
+iterations = 200
+batch_size = 512
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 300000
+min_replay_size = 2048
+sample_reuse = 4.0
+
+[eval]
+every = 10
+games = 24
+simulations = 96
+baseline_simulations = 200
+
+[meta]
+description = "Freestyle Gomoku on the standard 15x15 board, 6x64 network. Many hours; a GPU helps. 15x15 is a proven first-player win (Allis 1994)."

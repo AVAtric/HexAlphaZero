@@ -386,7 +386,8 @@ class ReviewPage(Page):
             heat = [v / mx for v in a["prior"]]
         winner = self.game.get("winner") if self.ply == len(self.game["moves"]) else 0
         self.board.render(board=state.board, last=moves[-1] if moves else None, winner=winner,
-                          labels=labels, heat=heat, to_play=state.to_play, check=self.view.check_square(state))
+                          labels=labels, heat=heat, to_play=state.to_play, check=self.view.check_square(state),
+                          win_line=self.view.winning_line(state))
         self.eval_bar.set(self.values.get(self.ply))
         if a and "value" not in a and state.is_terminal():
             self.info_big.configure(text=view.result_text(state.winner, a["num_moves"], state).split(" after")[0],

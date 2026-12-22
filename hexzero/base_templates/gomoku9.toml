@@ -1,0 +1,42 @@
+# AlphaZero for freestyle Gomoku (five in a row) on a 9x9 board: the quickest Gomoku start.
+run_name = "gomoku9"
+seed = 0
+
+[game]
+name = "gomoku"
+board_size = 9
+
+[model]
+channels = 48
+blocks = 5
+
+[mcts]
+num_simulations = 128
+fast_simulations = 32
+full_search_prob = 0.25
+dirichlet_alpha = 0.15
+leaf_batch_size = 8
+
+[selfplay]
+games_per_iteration = 128
+concurrent_games = 16
+num_workers = -1
+temperature_moves = 4
+
+[train]
+iterations = 100
+batch_size = 256
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 150000
+min_replay_size = 1024
+sample_reuse = 4.0
+
+[eval]
+every = 5
+games = 24
+simulations = 64
+baseline_simulations = 200
+
+[meta]
+description = "Freestyle Gomoku on a 9x9 board, 5x48 network: the quickest Gomoku run, for a CPU or an Apple Silicon Mac."

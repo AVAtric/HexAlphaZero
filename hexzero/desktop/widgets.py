@@ -457,6 +457,7 @@ class HexBoard(tk.Canvas):
         self.on_click = on_click
         self.coords = coords
         self.min_radius = min_radius
+        self._extent = pieces().set_extent(HEX_LOOK.pieces.values())
         self.state: dict = {}
         self._hover: int | None = None
         self._geom = (10.0, 0.0, 0.0)
@@ -555,8 +556,11 @@ class HexBoard(tk.Canvas):
             player = v or (to_play * (1 if pv[idx] % 2 == 0 else -1) if v == 0 and idx in pv else 0)
             if player:
                 base, light = ((theme.X_COLOUR, theme.X_LIGHT) if player == 1 else (theme.O_COLOUR, theme.O_LIGHT))
-                r = s * 0.66
-                image = pieces().get(self, HEX_LOOK.pieces[player], round(2 * r)) if v else None
+                # what is seen of a stone: the same share of the cell's width (between two opposite
+                # sides) as of a square on the square boards (Look.piece_fill)
+                seen = math.sqrt(3) * s * 0.97 * HEX_LOOK.piece_fill
+                r = seen / 2
+                image = pieces().get(self, HEX_LOOK.pieces[player], round(seen / self._extent)) if v else None
                 if image is not None:  # the stone picture (hexzero/desktop/pieces/)
                     self.create_image(round(cx), round(cy), image=image)
                 elif v:  # flat stone if the picture is not available
@@ -566,7 +570,7 @@ class HexBoard(tk.Canvas):
                                      width=max(2, round(s * 0.12)))  # dark inside: the number reads on any heat
                     self.create_text(cx, cy, text=str(pv[idx] + 1), fill=light, font=small)
             if v and idx == st.get("last"):  # last move: a thin ring inside the stone
-                d = s * 0.28
+                d = s * 0.34
                 self.create_oval(cx - d, cy - d, cx + d, cy + d, outline=light, width=max(2, round(s * 0.07)))
             text = labels[idx] if labels and idx < len(labels) and labels[idx] and not (v == 0 and idx in pv) else ""
             if text and not (v and idx == st.get("last")):

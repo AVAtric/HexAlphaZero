@@ -304,7 +304,8 @@ class AnalysisPage(Page):
                              labels=labels if view.numbered else None, clickable=True,
                              pv=(a.get("pv") or [])[:5] if a else [], to_play=self._player_to_move(),
                              winner=state.winner if state is not None else 0,
-                             check=view.check_square(state) if state is not None else None)
+                             check=view.check_square(state) if state is not None else None,
+                             win_line=view.winning_line(state) if state is not None else ())
 
     def _analyse(self) -> None:
         spec, n, v = self.net.get_spec(), self.explorer.size, self.view

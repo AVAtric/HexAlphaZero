@@ -451,7 +451,7 @@ class PlayPage(Page):
                           if heat and numbered else None,
                           pv=(current.get("pv") or [])[:6] if heat else [],
                           tooltips=self._tooltips(current) if heat and numbered else None,
-                          check=v.check_square(self.state),
+                          check=v.check_square(self.state), win_line=v.winning_line(self.state),
                           **self.input.decorations(self.state, self.human_turn()))
         if over:
             self.turn.configure(text=v.result_text(w, len(self.moves), self.state),
