@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
+## 1.7.0
 - **Gomoku**: HexAlphaZero now also learns freestyle Gomoku (five or more in a row win, a full board is
   a draw) on boards from 7x7 to 19x19 (9x9, 11x11, 13x13 and 15x15 in the window). Templates `gomoku9`
   and `gomoku15`; the wizard, time estimates and the learning engine know the new game. Training data
