@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
+## 1.5.0
 - **Chess**: HexAlphaZero now also learns Chess: the full rules on 8x8 (castling, en passant,
   promotion to any piece, checkmate and stalemate; draws by the fifty-move rule, threefold repetition
   and insufficient material) and Los Alamos chess on 6x6 (no bishops, no castling, no double pawn
