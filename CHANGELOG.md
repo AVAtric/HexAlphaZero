@@ -2,6 +2,10 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+- Windows: a run's status read while the training process rewrote it could briefly show the run as
+  started by an old version; the read is now retried.
+
 ## 1.6.0
 - **Reversi**: HexAlphaZero now also learns Reversi (Othello rules and start position) on 6x6, 8x8
   and 10x10 boards. A player without a move passes; the game ends when neither can move and the

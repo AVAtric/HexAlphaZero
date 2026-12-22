@@ -5,6 +5,7 @@ import json
 import math
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -47,12 +48,23 @@ class ServiceError(Exception):
         self.status = status
 
 
-def read_json(path: Path, default: Any = None) -> Any:
-    try:
-        with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return default
+def read_json(path: Path, default: Any = None, attempts: int = 20, wait: float = 0.01) -> Any:
+    """The JSON content of ``path``, or ``default`` if it is missing or invalid.
+
+    On Windows, opening a file at the moment another process replaces it (``replace_file``) fails with
+    a PermissionError for a few milliseconds; that is retried, so a status file being rewritten is not
+    mistaken for a missing one."""
+    for attempt in range(attempts):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return json.load(fh)
+        except PermissionError:
+            if attempt == attempts - 1:
+                return default
+            time.sleep(wait)
+        except (OSError, ValueError):
+            return default
+    return default
 
 
 _JSONL_CACHE: dict[str, tuple[int, int, list[dict]]] = {}  # path -> (inode, bytes parsed, rows)
