@@ -5,10 +5,10 @@ import random
 import numpy as np
 import pytest
 
-from hexzero import advisor, checkers
+from hexzero import advisor
 from hexzero.arena import Player, play_match
-from hexzero.checkers import (KING, QUIET_PLIES, CheckersState, action_source, action_target, action_to_str,
-                              parse_square, square_name, str_to_action)
+from hexzero.games.checkers import (KING, QUIET_PLIES, CheckersState, action_source, action_target, action_to_str,
+                                    max_plies, parse_square, square_name, str_to_action)
 from hexzero.config import Config, MCTSConfig, config_from_dict, load_config, validate
 from hexzero.evaluator import RolloutEvaluator
 from hexzero.games import GAMES, game_of, get_game
@@ -98,7 +98,7 @@ def test_random_games_end_and_stay_consistent():
                 legal = s.legal_actions()
                 assert legal and all(s.board[action_source(a, size)] * s.to_play > 0 for a in legal)
                 s.play(rng.choice(legal))
-            assert s.num_moves <= checkers.max_plies(size)
+            assert s.num_moves <= max_plies(size)
             assert s.winner in (-1, 0, 1)
 
 
@@ -153,7 +153,7 @@ def test_encode_marks_the_piece_that_must_continue():
 
 # ------------------------------------------------------------------ search and generic code
 def test_mcts_backs_up_through_a_multi_jump():
-    """Red to move wins at once with a double jump: the search must value it from red's side."""
+    """Black to move wins at once with a double jump: the search must value it from Black's side."""
     s = position({"c3": 1, "d4": -1, "d6": -1})
     tree = MCTS(MCTSConfig(dirichlet_epsilon=0.0, reuse_tree=False), np.random.default_rng(0))
     tree.set_root(s)
@@ -170,7 +170,7 @@ def test_arena_counts_draws_half():
 
 
 def test_registry_and_old_files_default_to_hex():
-    assert set(GAMES) == {"hex", "checkers"}
+    assert set(GAMES) == {"hex", "checkers", "chess"}
     assert game_of({}) == "hex" and game_of({"game": {"name": "checkers"}}) == "checkers"
     cfg = config_from_dict({"game": {"board_size": 7}})
     assert cfg.game.name == "hex" and cfg.model.input_planes == 3 and cfg.model.policy_planes == 1

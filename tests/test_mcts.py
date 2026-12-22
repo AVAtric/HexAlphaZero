@@ -3,7 +3,7 @@ import torch
 
 from hexzero.config import MCTSConfig, ModelConfig
 from hexzero.evaluator import NeuralEvaluator, RolloutEvaluator, UniformEvaluator
-from hexzero.game import HexState, str_to_action
+from hexzero.games.hex import HexState, str_to_action
 from hexzero.mcts import MCTS, batched_search
 from hexzero.network import HexNet
 

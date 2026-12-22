@@ -147,6 +147,7 @@ class App:
             self.services.analyzer.set_device(self.device.get())
         self.pages: dict[str, Page] = {}
         self.current: str | None = None
+        self._closed = False
         self._notify_job = None
         self._error_dialog_open = False
         self._build()
@@ -412,7 +413,9 @@ class App:
     # ------------------------------------------------------------ closing
     def close(self) -> None:
         """Close the window. Training runs are separate processes: the user decides what happens to
-        them. Matches and analyses end with the window."""
+        them. Matches and analyses end with the window. Closing twice does nothing."""
+        if self._closed:
+            return
         if not self.smoke_test:
             running = [r["name"] for r in self.services.ws.runs() if r["status"].get("state") == "running"]
             jobs = [j for j in self.services.jobs.list() if j["state"] == "running"]
@@ -435,6 +438,7 @@ class App:
                         log.warning("could not stop %s: %s", name, exc)
             if self.tk.state() == "normal":
                 self.settings.set("geometry", self.tk.geometry())
+        self._closed = True
         self.tasks.close()
         log.info("window closed")
         self.tk.destroy()

@@ -100,7 +100,8 @@ def check(values: dict, knowledge: dict, est: dict | None = None) -> list[dict]:
     flat = flatten(values)
     out: list[dict] = []
     n = flat["game.board_size"]
-    game = flat.get("game.name") or "hex"
+    spec = get_game(flat.get("game.name"))
+    game = spec.name
     samples = est["samples_per_iteration"]
 
     def add(severity: str, message: str, fix: dict | None = None, source: str = "check", id: str = ""):
@@ -143,9 +144,9 @@ def check(values: dict, knowledge: dict, est: dict | None = None) -> list[dict]:
         add("tip", "The learning-rate warm-up is longer than half of all training steps.",
             {"train.warmup_steps": max(1, total_steps // 20)}, id="warmup")
     hw = knowledge.get("hardware") or {}
-    if n >= (9 if game == "hex" else 10) and not (hw.get("cuda") or hw.get("mps")):
-        better = "7x7" if game == "hex" else "6x6 or 8x8"
-        add("warning", f"{n}x{n} without a GPU will train very slowly; {better} is a better start on a CPU.", id="gpu")
+    if n >= spec.planning.gpu_from and not (hw.get("cuda") or hw.get("mps")):
+        add("warning", f"{spec.board_text(n)} without a GPU will train very slowly; {spec.planning.cpu_choice} is a "
+                       "better start on a CPU.", id="gpu")
     if est["total_hours"] > 48:
         add("tip", f"About {est['total_hours'] / 24:.1f} days of training. Runs can be stopped and resumed "
                    "at any time.", id="long")
@@ -189,9 +190,7 @@ def wizard(answers: dict, knowledge: dict) -> dict:
     hw = knowledge.get("hardware") or hardware()
     why: dict[str, str] = {}
 
-    # Checkers: the squares a piece can use are half the board, and the branching is small: the
-    # Hex profile of a board with about as many cells as dark squares fits
-    profile_size = n if spec.name == "hex" else {6: 5, 8: 7, 10: 9}[n]
+    profile_size = spec.planning.profile(n)  # the Hex board whose network and search budget suit it
     blocks, ch, sims, fast, games, conc, batch, ev_sims, base_sims = next(p for size, p in PROFILES if profile_size <= size)
     if goal == "test":
         blocks, ch, sims, fast, games, conc, batch, ev_sims, base_sims = 2, 16, 32, 8, 24, 12, 64, 16, 32
@@ -200,9 +199,9 @@ def wizard(answers: dict, knowledge: dict) -> dict:
         blocks, ch = max(2, round(blocks * 0.6)), max(16, int(ch * 0.75) // 8 * 8)
         sims, fast, games = max(32, int(sims * 0.6)), max(8, int(fast * 0.6)), max(32, int(games * 0.75))
         why["model.blocks"] = (f"A medium network ({blocks} blocks x {ch} channels) learns quickly and is "
-                               f"strong enough to beat casual players on {n}x{n}.")
+                               f"strong enough to beat casual players on {spec.board_text(n)}.")
     else:
-        why["model.blocks"] = (f"The full network for {n}x{n} ({blocks} blocks x {ch} channels): more capacity "
+        why["model.blocks"] = (f"The full network for {spec.board_text(n)} ({blocks} blocks x {ch} channels): more capacity "
                                "for strong play, at a higher cost per move.")
     v = Config().to_dict()
     name = answers.get("name") or f"{spec.name}{n}-{goal}"
@@ -215,11 +214,11 @@ def wizard(answers: dict, knowledge: dict) -> dict:
     v["mcts"].update(num_simulations=sims, fast_simulations=fast, dirichlet_alpha=round(dirichlet_alpha(spec.name, n), 2),
                      leaf_batch_size=8 if profile_size <= 7 else 16)
     v["selfplay"].update(games_per_iteration=games, concurrent_games=min(conc, games), num_workers=-1,
-                         temperature_moves=max(2, n + 1) if spec.name == "hex" else 2 * n)
+                         temperature_moves=spec.planning.temperature(n))
     v["train"].update(batch_size=batch, iterations=1)
     v["eval"].update(games=10 if goal == "test" else 40, simulations=ev_sims, baseline_simulations=base_sims)
     why["mcts.num_simulations"] = (f"{sims} simulations per full search: enough for good training targets on "
-                                   f"{n}x{n} without making self-play too slow. A quarter of the moves use the "
+                                   f"{spec.board_text(n)} without making self-play too slow. A quarter of the moves use the "
                                    f"full search and become training data, the others a fast {fast}-simulation search.")
     why["mcts.dirichlet_alpha"] = "Exploration noise scaled to the number of legal moves (about 10 / moves)."
     why["selfplay.games_per_iteration"] = f"{games} self-play games per iteration give a stable training signal."
@@ -283,29 +282,9 @@ def wizard(answers: dict, knowledge: dict) -> dict:
                      f"{COMPETENCE:.0%} of the games after {best['iterations']} iterations "
                      f"({best['seconds'] / 60:.0f} min of training).")
     else:
-        notes.append(_expectation(n) if spec.name == "hex" else _checkers_expectation(n))
+        notes.append(spec.planning.expectation(n))
     return {"values": values, "why": why, "estimate": est, "checks": check(values, knowledge, est),
             "learned": learned, "notes": notes, "name": name,
             "description": answers.get("description") or f"{GOALS[goal].split(':')[0]} on {board_text(spec.name, n)}, "
                                                           f"about {hours:g} h (created with the wizard)."}
 
-
-def _expectation(n: int) -> str:
-    if n <= 5:
-        return "5x5 and smaller are learned almost perfectly within minutes."
-    if n <= 7:
-        return ("On 7x7 the reference run beat a 400-simulation MCTS in 90 % of the games after about 10 "
-                "iterations and became clearly stronger than casual human players within 1 to 2 hours.")
-    if n <= 9:
-        return "9x9 needs many hours; expect steady progress, measured by the evaluation chart."
-    return "Boards of 11x11 and larger need a GPU and days of training to play well."
-
-
-def _checkers_expectation(n: int) -> str:
-    if n <= 6:
-        return ("6x6 checkers is small: the agent learns sound play within an hour on a CPU and the games "
-                "are often drawn between strong players.")
-    if n <= 8:
-        return ("8x8 checkers (the standard board) learns steadily for many hours; the first sensible "
-                "play (taking free pieces, crowning) appears within the first hour.")
-    return "10x10 needs a GPU and days of training to play well."

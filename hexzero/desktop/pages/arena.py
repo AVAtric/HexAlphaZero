@@ -160,7 +160,7 @@ class ArenaPage(Page):
 
     def tick(self):
         game = self.view.name
-        self.app.tasks.run(lambda: [j for j in self.s.jobs.list() if j["params"].get("game", "hex") == game],
+        self.app.tasks.run(lambda: of_game(self.s.jobs.list(), game),
                            self._render_jobs, key="arena-jobs")
 
     # ------------------------------------------------------------ jobs

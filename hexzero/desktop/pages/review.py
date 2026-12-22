@@ -73,7 +73,7 @@ class ReviewPage(Page):
         self.title.grid(row=0, column=0, sticky="w", pady=(0, px(6)))
         self.board = self.view.board(mid)
         self.board.grid(row=1, column=0, sticky="nsew")
-        self.eval_bar = EvalBar(mid)
+        self.eval_bar = EvalBar(mid, names=self.view.spec.players, colours=self.view.look.colours)
         self.eval_bar.grid(row=2, column=0, sticky="ew", pady=(px(8), px(6)))
         nav = ttk.Frame(mid, style="Page.TFrame")
         nav.grid(row=3, column=0, sticky="ew")
@@ -361,10 +361,9 @@ class ReviewPage(Page):
             ttk.Label(self.mistakes, text="No clear mistakes found by this network.", style="Plain.TLabel").pack(anchor="w")
             return
         ttk.Label(self.mistakes, text="Biggest mistakes (drop of the mover's win chance):", style="Bold.TLabel").pack(anchor="w")
-        size = self.data["board_size"]
         for ply, loss in bad:
             mover = self.view.player(self.states[ply].to_play)
-            text = f"{ply + 1}. {mover} {self.view.move_name(game['moves'][ply], size)}   -{100 * loss:.0f}%"
+            text = f"{ply + 1}. {mover} {self.view.move_text(self.states[ply], game['moves'][ply])}   -{100 * loss:.0f}%"
             ttk.Button(self.mistakes, text=text, style="Small.TButton",
                        command=lambda p=ply: (self.heat.set(True), self.set_ply(p))).pack(anchor="w", pady=px(1))
 
@@ -387,11 +386,10 @@ class ReviewPage(Page):
             heat = [v / mx for v in a["prior"]]
         winner = self.game.get("winner") if self.ply == len(self.game["moves"]) else 0
         self.board.render(board=state.board, last=moves[-1] if moves else None, winner=winner,
-                          labels=labels, heat=heat, to_play=state.to_play)
+                          labels=labels, heat=heat, to_play=state.to_play, check=self.view.check_square(state))
         self.eval_bar.set(self.values.get(self.ply))
-        move_name = view.move_name
         if a and "value" not in a and state.is_terminal():
-            self.info_big.configure(text=view.result_text(state.winner, a["num_moves"]).split(" after")[0],
+            self.info_big.configure(text=view.result_text(state.winner, a["num_moves"], state).split(" after")[0],
                                     foreground=view.colour(state.winner) if state.winner else theme.TEXT)
             self.info.configure(text=f"after {a['num_moves']} moves", foreground=theme.MUTED)
         elif a:
@@ -401,10 +399,10 @@ class ReviewPage(Page):
             nxt = self.game["moves"][self.ply] if self.ply < len(self.game["moves"]) else None
             text = f"win chance of {side}, who is to move."
             if a.get("top"):
-                text += f" The engine prefers {move_name(a['best'], size)}"
+                text += f" The engine prefers {view.move_text(state, a['best'])}"
                 if nxt is not None:
                     played = next((t for t in a["top"] if t["move"] == nxt), None)
-                    text += f"; the game continued with {move_name(nxt, size)}" + (
+                    text += f"; the game continued with {view.move_text(state, nxt)}" + (
                         f" ({pct(played['share'])} of the search)." if played else " (outside the engine's top moves).")
                 else:
                     text += "."
@@ -414,5 +412,5 @@ class ReviewPage(Page):
 
     def _draw_chart(self) -> None:
         pts = sorted((k, (v + 1) / 2) for k, v in self.values.items())
-        self.chart.set([(f"P({self.view.player(1)} wins)", pts, theme.X_COLOUR)], y_min=0, y_max=1, ref=[0.5],
+        self.chart.set([(f"P({self.view.player(1)} wins)", pts, self.view.colour(1))], y_min=0, y_max=1, ref=[0.5],
                        x_label="move")

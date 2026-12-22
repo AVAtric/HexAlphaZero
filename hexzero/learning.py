@@ -35,7 +35,7 @@ from typing import Any
 
 import numpy as np
 
-from .games import game_of
+from .games import game_of, get_game
 from .pipeline import STATUS_FILE, TEMPLATE_FILE, machine_id, write_json_atomic
 from .templates import flatten
 from .fileio import replace_file
@@ -72,22 +72,21 @@ AB_FIXED = ["game.name", "game.board_size", "model.blocks", "model.channels", "e
 
 def size_key(values: dict) -> str:
     """Key of a game and board size in the knowledge (Hex keeps the plain size of older versions)."""
-    game, n = game_of(values), values["game"]["board_size"]
-    return str(n) if game == "hex" else f"{game}{n}"
+    return get_game(game_of(values)).size_key(values["game"]["board_size"])
 
 
 def prior_length_ratio(game: str) -> float:
     """Average self-play game length / squares before any run measured it."""
-    return PRIOR["length_ratio"] if game == "hex" else 1.2
+    return get_game(game).planning.length_ratio
 
 
 def board_text(game: str, n: int) -> str:
-    return f"{n}x{n}" if game == "hex" else f"{game.capitalize()} {n}x{n}"
+    return get_game(game).board_text(n)
 
 
 def dirichlet_alpha(game: str, n: int) -> float:
-    """About 10 / legal moves: Hex has ~0.75 n^2 of them, Checkers about 8."""
-    return 10 / (0.75 * n * n) if game == "hex" else 1.0
+    """About 10 / legal moves (see ``Planning.branching`` of each game)."""
+    return get_game(game).dirichlet_alpha(n)
 
 
 def net_cost(values: dict) -> float:

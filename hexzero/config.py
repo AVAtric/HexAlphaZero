@@ -13,7 +13,7 @@ from typing import Any
 
 @dataclass
 class GameConfig:
-    name: str = "hex"                # hex | checkers (see hexzero/games.py)
+    name: str = "hex"                # a game of hexzero/games: hex, checkers, chess
     board_size: int = 7
 
 
@@ -207,10 +207,10 @@ def validate(cfg: Config) -> None:
     from .games import get_game
     t, sp, mc, ev, m = cfg.train, cfg.selfplay, cfg.mcts, cfg.eval, cfg.model
     spec = get_game(cfg.game.name)
-    if spec.name == "hex" and not 2 <= cfg.game.board_size <= 26:
-        raise ValueError("game.board_size must be in [2, 26]")
-    if spec.name != "hex":
+    try:
         spec.check_size(cfg.game.board_size)
+    except ValueError as exc:
+        raise ValueError(f"game.board_size: {exc}") from None
     sync_game(cfg)
     if cfg.device not in DEVICES and not cfg.device.startswith("cuda:"):
         raise ValueError(f"device must be one of {', '.join(DEVICES)}")

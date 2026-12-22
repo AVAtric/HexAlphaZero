@@ -83,7 +83,7 @@ class OverviewPage(Page):
         def load():
             game = self.view.name
             data = {"runs": of_game(s.ws.runs(), game),
-                    "jobs": [j for j in s.jobs.list() if j["params"].get("game", "hex") == game]}
+                    "jobs": of_game(s.jobs.list(), game)}
             if full or "checkpoints" not in self._data:
                 data["checkpoints"] = of_game(s.ws.checkpoints(), game)
                 data["templates"] = [t for t in of_game(s.templates.store.list(), game)
@@ -161,7 +161,9 @@ class OverviewPage(Page):
              f"Your agent {trained[0]['name']} is ready" + (" (and still improving)." if running and running["name"] == trained[0]["name"] else ".")
              + " Play against it, or let it play other networks in the Arena." if trained else
              "As soon as the first training iteration is done you can play against your agent. Until then, try "
-             + ("the pretrained 7x7 network." if self.view.name == "hex" else "the MCTS with random rollouts."),
+             + ("the pretrained network." if any(c["path"].startswith("pretrained/")
+                                                 for c in self._data.get("checkpoints", []))
+                else "the MCTS with random rollouts."),
              "Play", (lambda r=trained[0]["name"]: self.app.show("play", run=r)) if trained else (lambda: self.app.show("play"))),
         ]
         current = next((i for i, st in enumerate(steps) if not st[0]), 2)

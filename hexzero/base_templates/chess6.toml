@@ -1,0 +1,42 @@
+# AlphaZero for Los Alamos chess (6x6, no bishops, no castling): the chess to start with on a CPU.
+run_name = "chess6"
+seed = 0
+
+[game]
+name = "chess"
+board_size = 6
+
+[model]
+channels = 48
+blocks = 5
+
+[mcts]
+num_simulations = 128
+fast_simulations = 32
+full_search_prob = 0.25
+dirichlet_alpha = 0.5
+leaf_batch_size = 8
+
+[selfplay]
+games_per_iteration = 64
+concurrent_games = 16
+num_workers = -1
+temperature_moves = 16
+
+[train]
+iterations = 120
+batch_size = 256
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 150000
+min_replay_size = 2048
+sample_reuse = 4.0
+
+[eval]
+every = 5
+games = 20
+simulations = 64
+baseline_simulations = 200
+
+[meta]
+description = "Los Alamos chess (6x6: no bishops, no castling, pawns move one square), 5x48 network. The agent stops giving away pieces within the first hours and then learns to checkmate. Several hours on a modern CPU or Apple Silicon Mac."

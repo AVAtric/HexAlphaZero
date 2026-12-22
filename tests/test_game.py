@@ -3,7 +3,7 @@ import random
 import numpy as np
 import pytest
 
-from hexzero.game import HexState, action_to_str, get_geometry, str_to_action
+from hexzero.games.hex import HexState, action_to_str, get_geometry, str_to_action
 
 
 def reference_winner(board: list[list[int]]) -> int:

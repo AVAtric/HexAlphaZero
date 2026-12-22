@@ -88,8 +88,7 @@ def _cmd_play(args: argparse.Namespace) -> None:
     game, size = agent.game, agent.board_size
     human = {"first": 1, "second": -1, "none": 0}[args.human]
     state = agent.new_game()
-    example = "'c3'" if game.name == "hex" else "'c3-d4' (a capture: 'c3xe5', one jump at a time)"
-    print(f"{game.title} on {size}x{size}. Enter moves like {example}. 'quit' to stop.")
+    print(f"{game.title} on {size}x{size}. Enter moves like {game.notation}. 'quit' to stop.")
     while not state.is_terminal():
         print()
         print(state.render())
@@ -310,8 +309,10 @@ def _cmd_gui(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from .games import GAMES
+
     parser = argparse.ArgumentParser(
-        prog="hexalphazero", description="HexAlphaZero: AlphaZero reinforcement learning for the board game Hex. "
+        prog="hexalphazero", description="HexAlphaZero: AlphaZero reinforcement learning for the board games " + ", ".join(g.title for g in GAMES.values()) + ". "
         "Without a command the graphical interface opens.")
     parser.add_argument("--version", action="version", version=f"HexAlphaZero {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="command")
@@ -380,7 +381,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sims-b", type=int, default=0, help="simulations for B (default: --sims)")
     p.add_argument("--opening-moves", type=int, default=2)
     p.add_argument("--size", type=int, default=0, help="board size (needed when no checkpoint is involved)")
-    p.add_argument("--game", default="hex", choices=["hex", "checkers"],
+    p.add_argument("--game", default="hex", choices=list(GAMES),
                    help="game when no checkpoint is involved (rollout vs random)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="auto")

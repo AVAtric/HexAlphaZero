@@ -233,7 +233,7 @@ class TrainingPage(Page):
             names = [t["name"] for t in self.templates]
             self.template_box.configure(values=names)
             prev = self.template.get()
-            default = {"hex": "hex7", "checkers": "checkers6"}.get(self.view.name)
+            default = self.view.spec.planning.default_template
             pick = wanted if wanted in names else prev if prev in names else default if default in names else (names or [""])[0]
             self.template.set(pick)
             if pick != prev or wanted:

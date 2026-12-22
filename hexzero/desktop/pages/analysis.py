@@ -6,17 +6,10 @@ from tkinter import ttk
 
 from .. import theme
 from ..theme import px
-from ..widgets import LineChart, ScrollFrame, Stats, WrapLabel, card, int_of, labelled, pct, size_box, spin, winner_of
+from ..widgets import LineChart, ScrollFrame, Stats, WrapLabel, card, int_of, labelled, pct, size_box, spin
 from ..app import Page
 from ...services import ROLLOUT, opening_statistics
 from .common import PlayerChoice, of_game
-
-FIRST_PLAYER_NOTE = {
-    "hex": "In Hex the first player has a winning strategy; strong self-play therefore often favours X, unless "
-           "the first move is restricted.",
-    "checkers": "Checkers is a draw with perfect play (8x8 was solved in 2007): as the agent gets stronger, more "
-                "self-play games end in a draw.",
-}
 
 OVERLAYS = [("visits", "Search (visit share)"), ("prior", "Network intuition"), ("q", "Win chance per move")]
 
@@ -60,7 +53,7 @@ class AnalysisPage(Page):
         self.share_board.pack(fill="x")
         first = self.view.player(1)
         rate = card(body, f"First move: how often {first} wins with it",
-                    None if self.view.name == "hex" else "by the square the piece starts from; a draw counts half")
+                    None if self.view.numbered else "by the square the piece starts from; a draw counts half")
         rate.grid(row=1, column=1, sticky="nsew", padx=(px(6), 0), pady=(0, px(10)))
         self.rate_board = self.view.board(rate, height=px(300), background=theme.PANEL)
         self.rate_board.pack(fill="x")
@@ -70,7 +63,7 @@ class AnalysisPage(Page):
         stats.grid(row=3, column=0, sticky="nsew", padx=(0, px(6)), pady=(0, px(10)))
         self.stats = Stats(stats, columns=3)
         self.stats.pack(fill="x")
-        WrapLabel(stats, style="Small.TLabel", text=FIRST_PLAYER_NOTE.get(self.view.name, "")).pack(fill="x", pady=(px(8), 0))
+        WrapLabel(stats, style="Small.TLabel", text=self.view.spec.planning.balance).pack(fill="x", pady=(px(8), 0))
         lengths = card(body)
         lengths.grid(row=3, column=1, sticky="nsew", padx=(px(6), 0), pady=(0, px(10)))
         self.lengths = LineChart(lengths, title="Mean self-play game length", height=170)
@@ -130,7 +123,7 @@ class AnalysisPage(Page):
         self.share_board.set_size(n)
         self.rate_board.set_size(n)
         start = v.spec.new(n).board
-        if v.name == "hex":
+        if v.numbered:
             self.share_board.render(heat=norm(share), labels=[f"{round(100 * x)}" if x >= 0.005 else "" for x in share],
                                     tooltips=[f"played in {pct(x, 1)} of the games" for x in share])
             self.rate_board.render(heat=[None if x is None else 2 * x - 1 for x in rate], heat_mode="diverging",
@@ -177,9 +170,9 @@ class AnalysisPage(Page):
             def done(a, board=board, caption=caption, c=c):
                 if token != self.load_token:
                     return
-                hex_game = self.view.name == "hex"
                 board.render(board=self.view.spec.new(size).board, heat=norm(a["prior"]),
-                             labels=[f"{round(100 * v)}" if v >= 0.03 else "" for v in a["prior"]] if hex_game else None)
+                             labels=[f"{round(100 * v)}" if v >= 0.03 else "" for v in a["prior"]]
+                             if self.view.numbered else None)
                 caption.configure(text=f"{c['name']} (it. {c.get('iteration', '?')}): {self.view.player(1)} wins "
                                        f"{50 * (a['net_value'] + 1):.0f}%")
 
@@ -208,12 +201,11 @@ class AnalysisPage(Page):
         tools.pack(fill="x", pady=(0, px(6)))
         self.tool_buttons = {}
         first, second = v.player(1), v.player(-1)
-        tools_list = ([(1, f"Place {first}"), (-1, f"Place {second}"), (0, "Erase")] if v.name == "hex" else
-                      [(1, f"{first} man"), (2, f"{first} king"), (-1, f"{second} man"), (-2, f"{second} king"),
-                       (0, "Erase")])
+        tools_list = [*v.look.setup, (0, "Erase")]
+        per_row = 6 if len(tools_list) > 9 else 3
         for i, (value, text) in enumerate(tools_list):
-            b = ttk.Button(tools, text=text, command=lambda x=value: self._set_tool(x))
-            b.grid(row=i // 3, column=i % 3, sticky="ew", padx=(0, px(4)), pady=px(2))
+            b = ttk.Button(tools, text=text, style="Small.TButton", command=lambda x=value: self._set_tool(x))
+            b.grid(row=i // per_row, column=i % per_row, sticky="ew", padx=(0, px(3)), pady=px(2))
             self.tool_buttons[value] = b
         self._set_tool(1)
         row = ttk.Frame(box)
@@ -231,7 +223,7 @@ class AnalysisPage(Page):
         buttons = ttk.Frame(box)
         buttons.pack(anchor="w")
         ttk.Button(buttons, text="Clear board", command=lambda: self._reset(empty=True)).pack(side="left")
-        if v.name != "hex":
+        if any(v.start_board(n)):
             ttk.Button(buttons, text="Starting position", command=self._reset).pack(side="left", padx=px(6))
         an = card(side, "Analyse")
         an.pack(fill="x")
@@ -261,14 +253,15 @@ class AnalysisPage(Page):
             b.configure(style="Accent.TButton" if v == value else "TButton")
 
     def _hint(self) -> str:
-        if self.view.name == "hex":
+        if self.view.numbered:
             return "Place stones by clicking the board, then analyse."
-        return "Place pieces on the dark squares by clicking, then analyse."
+        where = " on the dark squares" if self.view.look.playable == "dark" else ""
+        return f"Choose a piece above and place it{where} by clicking, then analyse."
 
     def _ex_click(self, idx: int) -> None:
         n = self.explorer.size
-        if self.view.name != "hex" and sum(divmod(idx, n)) % 2 == 0:
-            return  # checkers pieces stand on the dark squares only
+        if not self.view.playable(idx, n):
+            return  # e.g. checkers pieces stand on the dark squares only
         self.ex_board[idx] = 0 if self.ex_board[idx] == self.tool else self.tool
         self._render_ex(None)
 
@@ -302,15 +295,30 @@ class AnalysisPage(Page):
             else:
                 src = a["prior"] if mode == "prior" or not a.get("visits") else a["visits"]
                 heat, labels = norm(src), [f"{round(100 * v)}" if v >= 0.03 else "" for v in src]
-        n, hex_game = self.explorer.size, self.view.name == "hex"
-        self.explorer.render(board=self.ex_board, heat=heat, heat_mode=heat_mode, labels=labels if hex_game else None,
-                             clickable=True, pv=(a.get("pv") or [])[:5] if a else [], to_play=self._player_to_move(),
-                             winner=winner_of(self.ex_board, n) if hex_game else 0)
+        n, view = self.explorer.size, self.view
+        try:  # the position as the rules see it: who has won, a king in check
+            state = view.spec.from_board(self.ex_board, n, self._player_to_move())
+        except ValueError:
+            state = None
+        self.explorer.render(board=self.ex_board, heat=heat, heat_mode=heat_mode,
+                             labels=labels if view.numbered else None, clickable=True,
+                             pv=(a.get("pv") or [])[:5] if a else [], to_play=self._player_to_move(),
+                             winner=state.winner if state is not None else 0,
+                             check=view.check_square(state) if state is not None else None)
 
     def _analyse(self) -> None:
         spec, n, v = self.net.get_spec(), self.explorer.size, self.view
         board, to_play, sims = list(self.ex_board), self._player_to_move(), int_of(self.ex_sims, 400, 0)
-        game, move_name = v.name, v.move_name
+        game = v.name
+        try:
+            position = v.spec.from_board(board, n, to_play)
+        except ValueError as exc:
+            self.ex_big.configure(text="")
+            self.ex_info.configure(text=f"Not a valid position: {exc}.", foreground=theme.BAD)
+            return
+
+        def move_name(m, n):
+            return v.move_text(position, m) if m in position.legal_actions() else v.move_name(m, n)
 
         def done(a):
             if self.explorer.size != n:
@@ -318,7 +326,10 @@ class AnalysisPage(Page):
             self._render_ex(a)
             if "value" not in a:  # the game is over in this position
                 text = (f"{v.player(a['winner'])} has already won" if a.get("winner") else "The game is drawn")
-                if game != "hex" and a.get("winner"):
+                reason = getattr(position, "reason", "")
+                if reason:
+                    text += f" ({reason})"
+                elif v.look.input == "move" and a.get("winner"):
                     text += f" ({v.player(-a['winner'])} cannot move)"
                 self.ex_big.configure(text=text, foreground=theme.TEXT)
                 self.ex_info.configure(text="")
@@ -334,7 +345,7 @@ class AnalysisPage(Page):
                 return
             text += f". Best move: {move_name(a['best'], n)}"
             if a.get("pv"):
-                text += " - expected line: " + " ".join(move_name(m, n) for m in a["pv"])
+                text += " - expected line: " + v.line_text(position, a["pv"])
             self.ex_info.configure(text=text, foreground=theme.MUTED)
 
         def failed(exc):

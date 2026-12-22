@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
+from ...games import DEFAULT_GAME, game_of_item
 from ...services import RANDOM, ROLLOUT
 
 ROLLOUT_TEXT = "MCTS with random rollouts"
@@ -17,7 +18,7 @@ class PlayerChoice(ttk.Combobox):
     ``random``."""
 
     def __init__(self, parent: tk.Misc, rollout: bool = True, random: bool = False, width: int = 34,
-                 on_change: Callable[[], None] | None = None, game: str = "hex"):
+                 on_change: Callable[[], None] | None = None, game: str = DEFAULT_GAME):
         self.var = tk.StringVar()
         super().__init__(parent, textvariable=self.var, state="readonly", width=width)
         self.rollout, self.random, self.game = rollout, random, game
@@ -29,7 +30,7 @@ class PlayerChoice(ttk.Combobox):
         prev = self.get_spec()
         self.options = [(c["path"], f"{c['label']} ({c['board_size']}x{c['board_size']}, it {c.get('iteration', '?')})",
                          c.get("board_size")) for c in checkpoints
-                        if not c.get("error") and c.get("game", "hex") == self.game]
+                        if not c.get("error") and game_of_item(c) == self.game]
         if self.rollout:
             self.options.append((ROLLOUT, ROLLOUT_TEXT, None))
         if self.random:
@@ -81,7 +82,7 @@ class PlayerChoice(ttk.Combobox):
 
 def of_game(items: list[dict], game: str) -> list[dict]:
     """The runs, checkpoints, templates or game files of ``game`` (older ones without a game are Hex)."""
-    return [i for i in items if (i.get("game") or "hex") == game]
+    return [i for i in items if game_of_item(i) == game]
 
 
 def run_checkpoint(checkpoints: list[dict], run: str) -> str | None:

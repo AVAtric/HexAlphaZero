@@ -8,7 +8,7 @@ import numpy as np
 
 from .config import MCTSConfig
 from .evaluator import Evaluator, NeuralEvaluator
-from .game import HexState
+from .games.hex import HexState
 from .games import get_game
 from .mcts import MCTS
 from .utils import model_from_checkpoint, resolve_device

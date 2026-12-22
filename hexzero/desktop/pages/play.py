@@ -113,11 +113,11 @@ class PlayPage(Page):
         self.turn.grid(row=0, column=0, sticky="w", pady=(0, px(6)))
         self.board = self.view.board(mid, self.size, on_click=self._clicked)
         self.board.grid(row=1, column=0, sticky="nsew")
-        self.eval_bar = EvalBar(mid)
+        self.eval_bar = EvalBar(mid, names=self.view.spec.players, colours=self.view.look.colours)
         self.eval_bar.grid(row=2, column=0, sticky="ew", pady=(px(8), px(6)))
         self.move_list = tk.Text(mid, height=3, wrap="word", font="TkFixedFont", **theme.text_widget_options())
-        self.move_list.tag_configure("x", foreground=theme.X_COLOUR)
-        self.move_list.tag_configure("o", foreground=theme.O_COLOUR)
+        self.move_list.tag_configure("x", foreground=self.view.colour(1))
+        self.move_list.tag_configure("o", foreground=self.view.colour(-1))
         self.move_list.configure(state="disabled")
         self.move_list.grid(row=3, column=0, sticky="ew")
 
@@ -316,13 +316,33 @@ class PlayPage(Page):
     def _clicked(self, idx: int) -> None:
         if not self.human_turn():
             return
-        action = self.input.click(self.state, idx)
-        if action is None:  # a piece was selected (checkers) or the cell is taken
+        actions = self.input.click(self.state, idx)
+        if not actions:  # a piece was selected, or the cell cannot be played
             self.render()
+            return
+        if len(actions) > 1:  # a promotion: which piece?
+            self._choose(actions)
+            return
+        self._play_human(actions[0])
+
+    def _play_human(self, action: int) -> None:
+        if not self.human_turn() or action not in self.state.legal_actions():
             return
         self.token += 1
         self.push(action)
         self.after_move()
+
+    def _choose(self, actions: list[int]) -> None:
+        """A menu at the pointer for moves that differ only in the piece a pawn becomes."""
+        menu = tk.Menu(self, tearoff=False)
+        for a in actions:
+            menu.add_command(label=self.view.move_text(self.state, a), command=lambda a=a: self._play_human(a))
+        x, y = self.winfo_pointerxy()
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+        self.render()
 
     def undo(self) -> None:
         self.token += 1
@@ -420,46 +440,46 @@ class PlayPage(Page):
     # ------------------------------------------------------------ rendering
     def render(self) -> None:
         over, w, v = self.over(), self.winner(), self.view
-        n = self.size
-        hex_game = v.name == "hex"
+        numbered = v.numbered
         current = self.analysis["data"] if self.analysis and self.analysis["ply"] == len(self.moves) else None
         heat = current is not None and self.heat.get() and current.get("visits") and not over
         self.board.render(board=self.state.board, last=self.moves[-1] if self.moves else None, winner=w,
                           clickable=self.human_turn(), to_play=self.to_play(),
                           heat=normalise(current["visits"]) if heat else None,
                           labels=[f"{round(100 * x)}" if x >= 0.03 else "" for x in current["visits"]]
-                          if heat and hex_game else None,
+                          if heat and numbered else None,
                           pv=(current.get("pv") or [])[:6] if heat else [],
-                          tooltips=self._tooltips(current) if heat and hex_game else None,
+                          tooltips=self._tooltips(current) if heat and numbered else None,
+                          check=v.check_square(self.state),
                           **self.input.decorations(self.state, self.human_turn()))
         if over:
-            self.turn.configure(text=v.result_text(w, len(self.moves)),
+            self.turn.configure(text=v.result_text(w, len(self.moves), self.state),
                                 foreground=v.colour(w) if w else theme.TEXT)
         else:
             side = v.player(self.to_play())
             who = " (you)" if self.human_turn() else "" if self.mode_key() == "hvh" else \
                 " (paused)" if self.mode_key() == "ava" and self.paused else " (agent thinking...)"
-            more = "  -  capture again" if getattr(self.state, "chain", -1) >= 0 else ""
+            again = len(self.states) > 1 and self.states[-2].to_play == self.to_play()
+            more = "  -  the same piece captures again" if again else ""
             self.turn.configure(text=f"{side} to move{who}{more}" + ("  -  analysing..." if self.thinking and self.human_turn() else ""),
                                 foreground=v.colour(self.to_play()))
         self.eval_bar.set(float(w) if over else self._latest_value())
         self.move_list.configure(state="normal")
         self.move_list.delete("1.0", "end")
-        for i, m in enumerate(self.moves):
-            mover = self.states[i].to_play
-            self.move_list.insert("end", f"{i + 1}.{v.move_name(m, n)} ", "x" if mover == 1 else "o")
+        for text, mover in v.move_list(self.states, self.moves):
+            self.move_list.insert("end", text, "x" if mover == 1 else "o")
         self.move_list.configure(state="disabled")
         self.move_list.see("end")
         pts = sorted((k, (v + 1) / 2) for k, v in self.values.items())
-        self.chart.set([(f"P({v.player(1)} wins)", pts, theme.X_COLOUR)], y_min=0, y_max=1, ref=[0.5], x_label="move")
+        self.chart.set([(f"P({v.player(1)} wins)", pts, v.colour(1))], y_min=0, y_max=1, ref=[0.5], x_label="move")
         self.pause_button.configure(text="Resume" if self.paused else "Pause",
                                     state="normal" if self.mode_key() == "ava" and not over else "disabled")
-        shown, caption = current, ""
+        shown, caption, at = current, "", self.state
         if shown is None and self.last_search and self.last_search["ply"] < len(self.moves) and not over:
             ply = self.last_search["ply"]
-            shown = self.last_search["data"]
-            caption = f"Search before move {ply + 1} ({v.move_name(self.moves[ply], n)} was played):"
-        self._render_info(shown, caption)
+            shown, at = self.last_search["data"], self.states[ply]
+            caption = f"Search before move {ply + 1} ({v.move_text(at, self.moves[ply])} was played):"
+        self._render_info(shown, caption, at)
         entry = self.analysis if current is not None else self.last_search if shown is not None else None
         self._render_control_room(entry)
 
@@ -473,7 +493,7 @@ class PlayPage(Page):
         keys = [k for k in self.values if k <= len(self.moves)]
         return self.values[max(keys)] if keys else None
 
-    def _render_info(self, d: dict | None, caption: str) -> None:
+    def _render_info(self, d: dict | None, caption: str, state) -> None:
         self.top_table.delete(*self.top_table.get_children())
         details = bool(self.heat.get())  # no hints unless asked for: only the win probability
         if details and not self.top_table.winfo_ismapped():
@@ -495,10 +515,10 @@ class PlayPage(Page):
             self.pv.configure(text='Tick "Show what the agent thinks" to see the moves it considers.')
             return
         for t in (d.get("top") or [])[:6]:
-            self.top_table.insert("", "end", text=self.view.move_name(t["move"], self.size),
+            self.top_table.insert("", "end", text=self.view.move_text(state, t["move"]),
                                   values=(pct(t["share"]), pct(t["prior"]), "-" if t["q"] is None else f"{50 * (t['q'] + 1):.1f}"))
         pv = d.get("pv") or []
-        self.pv.configure(text="Expected line: " + " ".join(self.view.move_name(m, self.size) for m in pv) if pv else "")
+        self.pv.configure(text="Expected line: " + self.view.line_text(state, pv) if pv else "")
 
     def _render_control_room(self, entry: dict | None) -> None:
         if not self.app.expert.get():
@@ -515,8 +535,12 @@ class PlayPage(Page):
         self._cr_shown = d
         self.cr_note.pack_forget()
         self.cr_content.pack(fill="x")
-        n, side, move_name = self.size, self.view.player(d["to_play"]), self.view.move_name
-        base = self.states[entry["ply"]].board if entry["ply"] < len(self.states) else self.state.board
+        n, side, view = self.size, self.view.player(d["to_play"]), self.view
+        at = self.states[entry["ply"]] if entry["ply"] < len(self.states) else self.state
+        base = at.board
+
+        def move_name(m, _n):
+            return view.move_text(at, m)
         for b in (self.cr_prior, self.cr_visits):
             b.set_size(n)
         self.cr_prior.render(board=base, heat=normalise(d["prior"]), to_play=d["to_play"])
@@ -539,10 +563,16 @@ class PlayPage(Page):
             row = ttk.Frame(self.cr_lines)
             row.pack(fill="x", pady=px(1))
             ttk.Label(row, text=move_name(line["move"], n), style="Bold.TLabel",
-                      width=4 if self.view.name == "hex" else 6).pack(side="left")
+                      width=4 if self.view.numbered else 8).pack(side="left")
             bar = tk.Canvas(row, width=px(60), height=px(8), background=theme.BORDER, highlightthickness=0)
             bar.create_rectangle(0, 0, px(60) * line["share"], px(8), fill=theme.ACCENT, outline="")
             bar.pack(side="left", padx=px(4))
             ttk.Label(row, text=f"{pct(line['share'])} / {pct(line['prior'])} / {'-' if line['q'] is None else win(line['q'])}",
                       style="Small.TLabel").pack(side="left", padx=px(4))
-            ttk.Label(row, text=" ".join(move_name(m, n) for m in line["line"][1:7]), style="Muted.TLabel").pack(side="left")
+            after = at.copy()
+            try:
+                after.play(line["move"])
+                rest = view.line_text(after, line["line"][1:7])
+            except ValueError:
+                rest = ""
+            ttk.Label(row, text=rest, style="Muted.TLabel").pack(side="left")

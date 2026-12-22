@@ -1,7 +1,8 @@
-"""Stone pictures of the board.
+"""Pictures of the stones and pieces on the boards.
 
-``stones/red.png`` and ``stones/blue.png`` (256 x 256, transparent outside the stone) are cut from the
-photos in ``img/`` by ``packaging/make_stones.py``. The board needs a stone of the cell size, which
+``pieces/<name>.png`` (256 x 256, transparent around the piece) are made from the pictures in ``img/``
+by ``packaging/make_pieces.py``: ``stone-red``, ``stone-blue``, ``stone-white``, ``stone-black`` and the
+chess figures ``white-king`` ... ``black-pawn``. A board needs a picture of the square size, which
 changes with the window, so the picture is scaled here with NumPy (area averaging on premultiplied
 alpha) and handed to Tk as a PNG. Only the standard library and NumPy are used: no Pillow.
 """
@@ -16,8 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-STONE_DIR = Path(__file__).resolve().parent / "stones"
-FILES = {1: "red.png", -1: "blue.png"}
+PIECE_DIR = Path(__file__).resolve().parent / "pieces"
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -85,32 +85,43 @@ def resample(rgba: np.ndarray, size: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- Tk images
-class StoneImages:
-    """Tk images of the stones by player and diameter, cached (the board redraws often)."""
+class PieceImages:
+    """Tk images of the pieces by name and diameter, cached (the boards redraw often). A picture that
+    is missing or cannot be read gives ``None``: the board then draws a flat piece."""
 
-    LIMIT = 24  # resizing the window creates new sizes: keep the most recent ones
+    LIMIT = 64  # resizing the window creates new sizes: keep the most recent ones
 
-    def __init__(self) -> None:
-        self._source: dict[int, np.ndarray] = {}
-        self._cache: OrderedDict[tuple[int, int], tk.PhotoImage] = OrderedDict()
+    def __init__(self, folder: Path = PIECE_DIR) -> None:
+        self.folder = folder
+        self._source: dict[str, np.ndarray | None] = {}
+        self._cache: OrderedDict[tuple[str, int], tk.PhotoImage] = OrderedDict()
         self.available = True
-        try:
-            for player, name in FILES.items():
-                self._source[player] = png_decode((STONE_DIR / name).read_bytes())
-        except (OSError, ValueError):
-            self.available = False  # the board falls back to flat stones
 
-    def get(self, master: tk.Misc, player: int, diameter: int) -> tk.PhotoImage | None:
+    def names(self) -> list[str]:
+        return sorted(p.stem for p in self.folder.glob("*.png"))
+
+    def source(self, name: str) -> np.ndarray | None:
+        if name not in self._source:
+            try:
+                self._source[name] = png_decode((self.folder / f"{name}.png").read_bytes())
+            except (OSError, ValueError):
+                self._source[name] = None
+        return self._source[name]
+
+    def get(self, master: tk.Misc, name: str, diameter: int) -> tk.PhotoImage | None:
         if not self.available or diameter < 4:
             return None
-        key = (player, diameter)
+        key = (name, diameter)
         image = self._cache.get(key)
         if image is None:
+            src = self.source(name)
+            if src is None:
+                return None
             try:
-                data = base64.b64encode(png_encode(resample(self._source[player], diameter))).decode("ascii")
+                data = base64.b64encode(png_encode(resample(src, diameter))).decode("ascii")
                 image = tk.PhotoImage(master=master, data=data, format="png")
             except tk.TclError:
-                self.available = False
+                self.available = False  # a Tk without PNG support
                 return None
             self._cache[key] = image
             while len(self._cache) > self.LIMIT:
@@ -120,11 +131,11 @@ class StoneImages:
         return image
 
 
-_STONES: StoneImages | None = None
+_PIECES: PieceImages | None = None
 
 
-def stones() -> StoneImages:
-    global _STONES
-    if _STONES is None:
-        _STONES = StoneImages()
-    return _STONES
+def pieces() -> PieceImages:
+    global _PIECES
+    if _PIECES is None:
+        _PIECES = PieceImages()
+    return _PIECES

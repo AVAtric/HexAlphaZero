@@ -1,11 +1,11 @@
-"""Checkers (English draughts) engine with the same interface as :class:`hexzero.game.HexState`.
+"""Checkers (English draughts) engine with the same interface as :class:`hexzero.games.hex.HexState`.
 
 Rules
 -----
 * The board is ``size x size`` (6, 8 or 10); pieces stand on the dark squares, ``(row + col)`` odd.
   Each side starts with ``size / 2 - 1`` rows of men.
-* Player ``+1`` (red) moves first and starts at the bottom (moving up, towards row 0); player ``-1``
-  (blue) starts at the top.
+* Player ``+1`` (black, as in English draughts) moves first and starts at the bottom (moving up,
+  towards row 0); player ``-1`` (white) starts at the top.
 * Men move one square diagonally forward; kings one square diagonally in any direction.
 * Capturing is mandatory. A capture jumps over an adjacent enemy piece onto the empty square behind
   it; men capture forward only. A piece that can capture again must continue (the same player moves
@@ -32,6 +32,8 @@ import random
 from functools import lru_cache
 
 import numpy as np
+
+from .base import GameSpec, Look, Planning, area_profile
 
 PLAYER_ONE = 1
 PLAYER_TWO = -1
@@ -261,15 +263,15 @@ class CheckersState:
         return [self.board[r * n:(r + 1) * n] for r in range(n)]
 
     def render(self, highlight: int | None = None) -> str:
-        """ASCII board: r/R red man/king (moves up), b/B blue man/king."""
+        """ASCII board: b/B black man/king (moves up), w/W white man/king."""
         n = self.size
-        symbols = {0: ".", MAN: "r", KING: "R", -MAN: "b", -KING: "B"}
+        symbols = {0: ".", MAN: "b", KING: "B", -MAN: "w", -KING: "W"}
         dark = set(_tables(n)[2])
         lines = ["   " + " ".join(COLUMN_NAMES[:n])]
         for r in range(n):
             row = [symbols[self.board[r * n + c]] if r * n + c in dark else " " for c in range(n)]
             lines.append(f"{n - r:>2} " + " ".join(row))
-        lines.append("   " + " ".join(COLUMN_NAMES[:n]) + "   (r: red, moves up; b: blue; capitals: kings)")
+        lines.append("   " + " ".join(COLUMN_NAMES[:n]) + "   (b: black, moves up; w: white; capitals: kings)")
         return "\n".join(lines)
 
     def __repr__(self) -> str:
@@ -323,3 +325,59 @@ def str_to_action(text: str, size: int) -> int:
         raise ValueError(f"{text!r} is not a diagonal step or jump")
     d = DIRECTIONS.index((dr // abs(dr), dc // abs(dc)))
     return ((4 if abs(dr) == 2 else 0) + d) * size * size + a
+
+
+# ------------------------------------------------------------------ the game for the registry
+def _board_state(board: list[int], size: int, to_play: int | None) -> CheckersState:
+    check_size(size)
+    return CheckersState.from_board(board, PLAYER_ONE if to_play is None else to_play, size)
+
+
+def _prune(planes):
+    """Squares without an own piece, and backward moves of men (the exact legal moves depend on
+    captures elsewhere; the search targets put no weight on the others)."""
+    import torch
+    men, kings = planes[:, 0].flatten(1) > 0, planes[:, 1].flatten(1) > 0
+    forward, backward = ~(men | kings), ~kings
+    # kinds: step / jump x directions up-left, up-right, down-left, down-right (canonical: up)
+    return torch.cat([forward, forward, backward, backward] * 2, dim=1)
+
+
+def _expectation(n: int) -> str:
+    if n <= 6:
+        return ("6x6 checkers is small: the agent learns sound play within an hour on a CPU and the games "
+                "are often drawn between strong players.")
+    if n <= 8:
+        return ("8x8 checkers (the standard board) learns steadily for many hours; the first sensible "
+                "play (taking free pieces, crowning) appears within the first hour.")
+    return "10x10 needs a GPU and days of training to play well."
+
+
+SPEC = GameSpec(
+    name="checkers", title="Checkers", sizes=SIZES, default_size=8, planes=PLANES, policy_planes=KINDS,
+    symmetry="none", players=("Black", "White"), draws=True,
+    rules="English draughts. Black moves first, upwards. Men move one square diagonally forward, kings "
+          "in every direction. Capturing is compulsory and a piece that can capture again must go on "
+          "(click the next square). A man reaching the far row becomes a king. You lose when you "
+          "cannot move; 40 moves each without a capture or a man move are a draw.",
+    new_state=CheckersState, to_str=action_to_str, from_str=str_to_action, board_state=_board_state,
+    notation="'c3-d4' (a capture: 'c3xe5', one jump at a time)", prune=_prune,
+    move_from=action_source, move_to=action_target,
+    look=Look(playable="dark", pieces={MAN: "stone-black", KING: "stone-black",
+                                       -MAN: "stone-white", -KING: "stone-white"},
+              crowned=frozenset({KING, -KING}),
+              setup=((MAN, "Black man"), (KING, "Black king"), (-MAN, "White man"), (-KING, "White king")),
+              colours=("#9aa3b5", "#ece6da")),
+    planning=Planning(
+        length_ratio=1.2, schedule_ratio=1.3, branching=lambda n: 10.0,
+        # the squares a piece can use are half the board and the branching is small: the Hex
+        # profile of a board with about as many cells as dark squares fits
+        profile=lambda n: area_profile(n * n / 2) + 1, temperature=lambda n: 2 * n, gpu_from=10,
+        cpu_choice="6x6 or 8x8",
+        sizes={6: "Small board, two rows of men each. Sound play within about an hour on a CPU.",
+               8: "The standard board. Learns steadily over many hours; a GPU helps.",
+               10: "Large board, four rows of men each. GPU and days of training."},
+        expectation=_expectation, default_template="checkers6",
+        balance="Checkers is a draw with perfect play (8x8 was solved in 2007): as the agent gets stronger, "
+                "more self-play games end in a draw."),
+)

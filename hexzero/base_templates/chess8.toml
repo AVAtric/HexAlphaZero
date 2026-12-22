@@ -1,0 +1,42 @@
+# AlphaZero for chess on the 8x8 board: a long project, a GPU helps a lot.
+run_name = "chess8"
+seed = 0
+
+[game]
+name = "chess"
+board_size = 8
+
+[model]
+channels = 64
+blocks = 6
+
+[mcts]
+num_simulations = 160
+fast_simulations = 32
+full_search_prob = 0.25
+dirichlet_alpha = 0.3
+leaf_batch_size = 16
+
+[selfplay]
+games_per_iteration = 64
+concurrent_games = 32
+num_workers = -1
+temperature_moves = 30
+
+[train]
+iterations = 300
+batch_size = 512
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 300000
+min_replay_size = 4096
+sample_reuse = 4.0
+
+[eval]
+every = 10
+games = 20
+simulations = 64
+baseline_simulations = 200
+
+[meta]
+description = "Chess on the 8x8 board, 6x64 network. Expect beginner's play after about a day on a CPU; good play needs a GPU and many days. Start with chess6 to see progress sooner."

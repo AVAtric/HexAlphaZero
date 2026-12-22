@@ -1,11 +1,12 @@
 """The game layer of the window: one :class:`GameView` per game with its board widget, move input
-and texts. Pages use it instead of knowing the rules of Hex or Checkers.
+and texts. Pages use it and the game's :class:`~hexzero.games.base.Look`; none of them knows the
+rules of a game.
 
 Both boards take the same ``render(**state)`` arguments (see :class:`hexzero.desktop.widgets.HexBoard`):
 ``board`` (square values), ``last`` (last action), ``heat`` (one value per action), ``labels``,
-``pv`` (actions), ``to_play``, ``clickable``, ``tooltips``, ``winner`` and, for checkers,
-``selected`` (a square) and ``targets`` (squares the selected piece can move to). Clicks report a
-square; :class:`MoveInput` turns squares into moves.
+``pv`` (actions), ``to_play``, ``clickable``, ``tooltips``, ``winner`` and, on square boards,
+``selected`` (a square), ``targets`` (squares the selected piece can move to) and ``check`` (the
+square of a king in check). Clicks report a square; :class:`MoveInput` turns squares into moves.
 """
 from __future__ import annotations
 
@@ -14,24 +15,37 @@ import tkinter as tk
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from ..checkers import KING, action_source, action_target, square_name
 from ..games import GameSpec, get_game
 from . import theme
-from .stones import stones
+from .pieces import pieces
 from .theme import px
-from .widgets import HexBoard, heat_colour, diverging_colour
+from .widgets import HexBoard, diverging_colour, heat_colour
 
 GOLD = "#f2c14e"
-LIGHT_SQUARE = "#454d62"  # the unused squares: clearly lighter than the playing (dark) squares
+FILES = "abcdefghijklmnopqrstuvwxyz"
 
 
-class CheckersBoard(tk.Canvas):
-    """A checkers board that scales with its widget. Red moves up, blue down; kings carry a gold ring."""
+def square_name(cell: int, size: int) -> str:
+    r, c = divmod(int(cell), size)
+    return f"{FILES[c]}{size - r}"
+
+
+def is_dark(cell: int, size: int) -> bool:
+    """Dark squares: a1 (bottom left) is dark, as on chess and draughts boards."""
+    return sum(divmod(cell, size)) % 2 == 1
+
+
+class SquareBoard(tk.Canvas):
+    """A board of squares for games with moving pieces (Checkers, Chess); scales with its widget.
+    Player +1 starts at the bottom. What it draws comes from the game's ``Look``."""
 
     def __init__(self, parent: tk.Misc, size: int = 8, on_click: Callable[[int], None] | None = None,
-                 coords: bool = True, min_radius: int = 8, height: int | None = None, background: str = theme.BG):
+                 coords: bool = True, min_radius: int = 8, height: int | None = None, background: str = theme.BG,
+                 game: GameSpec | None = None):
         super().__init__(parent, background=background, highlightthickness=0, borderwidth=0,
                          height=height or px(420), width=px(480))
+        self.game = game or get_game("checkers")
+        self.look = self.game.look
         self.size = size
         self.on_click = on_click
         self.coords = coords
@@ -44,7 +58,7 @@ class CheckersBoard(tk.Canvas):
         self.bind("<Motion>", self._motion)
         self.bind("<Leave>", lambda e: self._set_hover(None))
 
-    # geometry
+    # ------------------------------------------------------------ geometry
     def _layout(self) -> None:
         n, w, h = self.size, max(self.winfo_width(), 50), max(self.winfo_height(), 50)
         margin = px(22) if self.coords else px(4)
@@ -63,7 +77,10 @@ class CheckersBoard(tk.Canvas):
             return r * self.size + c
         return None
 
-    # public (as HexBoard)
+    def playable(self, idx: int) -> bool:
+        return self.look.playable == "all" or is_dark(idx, self.size)
+
+    # ------------------------------------------------------------ public (as HexBoard)
     def set_size(self, size: int) -> None:
         if size != self.size:
             self.size = size
@@ -78,12 +95,15 @@ class CheckersBoard(tk.Canvas):
         self.state = state
         self._draw()
 
-    # drawing
-    def _square_heat(self, values: Sequence[float | None] | None) -> list[float] | None:
-        """Per-move values summed onto the square the piece moves from, scaled to [0, 1]."""
+    # ------------------------------------------------------------ drawing
+    def _square_heat(self, values: Sequence[float | None] | None) -> list[float | None] | None:
+        """Per-move values summed onto the square the piece moves from, scaled to [0, 1]; values per
+        square (one per square of the board) are taken as they are."""
         n2 = self.size * self.size
         if not values or len(values) % n2:
             return None
+        if len(values) == n2:
+            return list(values)
         out = [0.0] * n2
         for a, v in enumerate(values):
             if v:
@@ -93,10 +113,10 @@ class CheckersBoard(tk.Canvas):
 
     def _arrow(self, a: int, colour: str, width: float, text: str = "", dash=None) -> None:
         n = self.size
-        target = action_target(a, n)
-        if target < 0:
+        source, target = self.game.endpoints(a, n)
+        if target < 0 or source == target:
             return
-        (x0, y0), (x1, y1) = self.center(action_source(a, n)), self.center(target)
+        (x0, y0), (x1, y1) = self.center(source), self.center(target)
         self.create_line(x0, y0, x1, y1, fill=colour, width=width, arrow="last", dash=dash,
                          arrowshape=(width * 3, width * 3.6, width * 1.3))
         if text:
@@ -105,10 +125,28 @@ class CheckersBoard(tk.Canvas):
             self.create_oval(mx - r, my - r, mx + r, my + r, fill=theme.BG, outline=colour)
             self.create_text(mx, my, text=text, fill=colour, font=("HexSmall",))
 
+    def _piece(self, v: int, cx: float, cy: float, s: float) -> None:
+        look = self.look
+        diameter = s * look.piece_scale
+        name = look.pieces.get(v)
+        image = pieces().get(self, name, round(diameter)) if name else None
+        if image is not None:
+            self.create_image(round(cx), round(cy), image=image)
+        else:  # a flat piece if the picture is missing
+            r = diameter * 0.42
+            self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=look.colours[0 if v > 0 else 1], outline=theme.BG)
+            if look.letters:
+                self.create_text(cx, cy, text=look.letters.get(abs(v), ""), fill=theme.BG, font=("HexBold",))
+        if v in look.crowned:  # a gold ring with a dot (checkers kings)
+            k = diameter * 0.24
+            self.create_oval(cx - k, cy - k, cx + k, cy + k, outline=GOLD, width=max(2, round(s * 0.07)))
+            d = diameter * 0.07
+            self.create_oval(cx - d, cy - d, cx + d, cy + d, fill=GOLD, outline="")
+
     def _draw(self) -> None:
         self.delete("all")
         self._layout()
-        n, st = self.size, self.state
+        n, st, look = self.size, self.state, self.look
         s, ox, oy = self._geom
         board = st.get("board") or [0] * (n * n)
         if len(board) != n * n:
@@ -117,54 +155,46 @@ class CheckersBoard(tk.Canvas):
         mode = st.get("heat_mode", "heat")
         selected, targets = st.get("selected"), set(st.get("targets") or ())
         last = st.get("last")
-        last_squares = {action_source(last, n), action_target(last, n)} if last is not None and last >= 0 else set()
-        clickable = st.get("clickable")
+        last_squares = set(self.game.endpoints(last, n)) if last is not None and last >= 0 else set()
+        clickable, check = st.get("clickable"), st.get("check")
+        line = max(2, round(s * 0.06))
         for idx in range(n * n):
             r, c = divmod(idx, n)
             x0, y0 = ox + c * s, oy + r * s
-            dark = (r + c) % 2 == 1
-            fill = theme.CELL if dark else LIGHT_SQUARE
-            if dark and heat is not None and heat[idx] > 0.02:
+            playable = self.playable(idx)
+            fill = look.dark if is_dark(idx, n) else look.light
+            if playable and heat is not None and heat[idx] is not None and abs(heat[idx]) > 0.02:
                 fill = diverging_colour(heat[idx]) if mode == "diverging" else heat_colour(heat[idx])
-            if dark and idx == self._hover and clickable:
-                fill = theme.CELL_HOVER
+            if idx == check:
+                fill = theme.BAD
+            elif playable and idx == self._hover and clickable:
+                fill = look.hover
             self.create_rectangle(x0, y0, x0 + s, y0 + s, fill=fill, outline="")
             if idx in last_squares:
-                self.create_rectangle(x0 + 2, y0 + 2, x0 + s - 2, y0 + s - 2, outline=theme.ACCENT,
-                                      width=max(1, round(s * 0.04)))
+                self.create_rectangle(x0 + line / 2, y0 + line / 2, x0 + s - line / 2, y0 + s - line / 2,
+                                      outline=theme.ACCENT, width=line)
             if idx == selected:
-                self.create_rectangle(x0 + 2, y0 + 2, x0 + s - 2, y0 + s - 2, outline=GOLD,
-                                      width=max(2, round(s * 0.07)))
+                self.create_rectangle(x0 + line, y0 + line, x0 + s - line, y0 + s - line, outline=GOLD,
+                                      width=max(2, round(s * 0.08)))
         self.create_rectangle(ox, oy, ox + n * s, oy + n * s, outline=theme.BORDER)
-        for idx in range(n * n):
-            v = board[idx]
-            if not v:
-                continue
-            cx, cy = self.center(idx)
-            player = 1 if v > 0 else -1
-            radius = s * 0.4
-            image = stones().get(self, player, round(2 * radius))
-            if image is not None:
-                self.create_image(round(cx), round(cy), image=image)
-            else:
-                self.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
-                                 fill=theme.X_COLOUR if player == 1 else theme.O_COLOUR, outline="")
-            if abs(v) == KING:  # crown: a gold ring with a dot
-                k = radius * 0.5
-                self.create_oval(cx - k, cy - k, cx + k, cy + k, outline=GOLD, width=max(2, round(s * 0.07)))
-                d = radius * 0.14
-                self.create_oval(cx - d, cy - d, cx + d, cy + d, fill=GOLD, outline="")
+        for idx, v in enumerate(board):
+            if v:
+                self._piece(v, *self.center(idx), s)
         for t in targets:
             cx, cy = self.center(t)
-            d = s * 0.13
-            self.create_oval(cx - d, cy - d, cx + d, cy + d, fill=GOLD, outline="")
+            if board[t]:  # a capture: a ring around the piece
+                d = s * 0.46
+                self.create_oval(cx - d, cy - d, cx + d, cy + d, outline=GOLD, width=max(2, round(s * 0.06)))
+            else:
+                d = s * 0.13
+                self.create_oval(cx - d, cy - d, cx + d, cy + d, fill=GOLD, outline="")
         for i, a in enumerate(st.get("pv") or []):  # expected continuation: numbered arrows
             self._arrow(a, theme.ACCENT if i else GOLD, max(2, s * 0.06), str(i + 1), dash=(4, 3) if i else None)
         if self.coords:
             for c in range(n):
                 x = ox + (c + 0.5) * s
                 for y in (oy - px(10), oy + n * s + px(10)):
-                    self.create_text(x, y, text="abcdefghijklmnopqrstuvwxyz"[c], fill=theme.MUTED, font=("HexSmall",))
+                    self.create_text(x, y, text=FILES[c], fill=theme.MUTED, font=("HexSmall",))
             for r in range(n):
                 y = oy + (r + 0.5) * s
                 for x in (ox - px(10), ox + n * s + px(10)):
@@ -173,6 +203,7 @@ class CheckersBoard(tk.Canvas):
             self.create_text(px(6), px(6), text=square_name(self._hover, n), anchor="nw", fill=theme.MUTED,
                              font=("HexSmall",))
 
+    # ------------------------------------------------------------ events
     def _click(self, event) -> None:
         idx = self.cell_at(event.x, event.y)
         if idx is not None and self.on_click:
@@ -189,8 +220,9 @@ class CheckersBoard(tk.Canvas):
 
 
 class MoveInput:
-    """Turns clicks on squares into moves. Hex: the clicked cell. Checkers: click a piece, then the
-    square it moves to (a piece that has to capture again stays selected)."""
+    """Turns clicks on squares into moves. Placing games: the clicked cell. Moving games: click a
+    piece, then the square it moves to; when only one piece can move (a capture that must go on, a
+    compulsory capture) it is selected already."""
 
     def __init__(self, game: GameSpec):
         self.game = game
@@ -199,36 +231,46 @@ class MoveInput:
     def reset(self) -> None:
         self.selected = None
 
-    def click(self, state, cell: int) -> int | None:
-        legal = state.legal_actions()
-        if self.game.name == "hex":
-            return cell if cell in legal else None
+    def _sources(self, state) -> set[int]:
         n = state.size
-        if state.chain >= 0:
-            self.selected = state.chain
+        return {self.game.move_from(a, n) for a in state.legal_actions()}
+
+    def click(self, state, cell: int) -> list[int]:
+        """The moves the click completes: none (a piece was selected or the click missed), one, or
+        several that differ only in the promotion piece (the page asks which)."""
+        legal = state.legal_actions()
+        if self.game.look.input == "place":
+            return [cell] if cell in legal else []
+        n = state.size
+        sources = self._sources(state)
+        if len(sources) == 1:
+            self.selected = next(iter(sources))
         if self.selected is not None:
-            for a in legal:
-                if action_source(a, n) == self.selected and action_target(a, n) == cell:
-                    self.selected = None
-                    return a
-        sources = {action_source(a, n) for a in legal}
-        self.selected = cell if cell in sources else (state.chain if state.chain >= 0 else None)
-        return None
+            hits = [a for a in legal
+                    if self.game.move_from(a, n) == self.selected and self.game.move_to(a, n) == cell]
+            if hits:
+                self.selected = None
+                return hits
+        if cell in sources:
+            self.selected = cell
+        elif len(sources) != 1:
+            self.selected = None
+        return []
 
     def decorations(self, state, active: bool) -> dict:
         """``selected`` and ``targets`` for the board while the user is to move."""
-        if self.game.name == "hex" or not active or state.is_terminal():
+        if self.game.look.input == "place" or not active or state.is_terminal():
             return {}
         n = state.size
         legal = state.legal_actions()
-        sel = state.chain if state.chain >= 0 else self.selected
-        sources = {action_source(a, n) for a in legal}
-        if sel is None and len(sources) == 1:  # only one piece can move (e.g. a compulsory capture)
-            sel = next(iter(sources))
-            self.selected = sel
-        if sel not in sources:
+        sources = self._sources(state)
+        if self.selected is None and len(sources) == 1:  # only one piece can move (e.g. a compulsory capture)
+            self.selected = next(iter(sources))
+        if self.selected not in sources:
             return {}
-        return {"selected": sel, "targets": [action_target(a, n) for a in legal if action_source(a, n) == sel]}
+        return {"selected": self.selected,
+                "targets": sorted({self.game.move_to(a, n) for a in legal
+                                   if self.game.move_from(a, n) == self.selected})}
 
 
 @dataclass(frozen=True)
@@ -244,18 +286,71 @@ class GameView:
     def title(self) -> str:
         return self.spec.title
 
+    @property
+    def look(self):
+        return self.spec.look
+
+    @property
+    def numbered(self) -> bool:
+        """Cells carry numbers (move numbers, search shares): games where stones are placed."""
+        return self.spec.look.numbered
+
     def player(self, p: int) -> str:
         return self.spec.player(p)
 
     def colour(self, p: int) -> str:
-        return theme.X_COLOUR if p == 1 else theme.O_COLOUR
+        return self.spec.look.colours[0 if p == 1 else 1]
 
     def move_name(self, action: int, size: int) -> str:
         return self.spec.move_name(action, size)
 
-    def board(self, parent: tk.Misc, size: int | None = None, **kw) -> HexBoard | CheckersBoard:
-        cls = HexBoard if self.name == "hex" else CheckersBoard
-        return cls(parent, size or self.spec.default_size, **kw)
+    def move_text(self, state, action: int) -> str:
+        """The move as players write it in the position ``state`` (before the move)."""
+        return self.spec.move_text(state, action)
+
+    def line_text(self, state, moves: Sequence[int], limit: int | None = None) -> str:
+        """A line of moves from ``state``, each written in its own position."""
+        s, out = state.copy(), []
+        for m in list(moves)[:limit]:
+            try:
+                out.append(self.move_text(s, m))
+                s.play(int(m))
+            except ValueError:  # not legal here (an old analysis): the plain notation
+                out.append(self.move_name(m, state.size))
+                break
+        return " ".join(out)
+
+    def move_list(self, states: Sequence, moves: Sequence[int]) -> list[tuple[str, int]]:
+        """The game as (text, mover) pieces: placing games number every stone (``1.c3 2.d4``), games
+        with moving pieces number each round as players write them (``1.e4 e5 2.Nf3``)."""
+        out, number, previous = [], 0, None
+        for i, m in enumerate(moves):
+            mover = states[i].to_play
+            text = self.move_text(states[i], m)
+            if self.numbered:
+                out.append((f"{i + 1}.{text} ", mover))
+                continue
+            if mover == 1 and previous != 1:
+                number += 1
+                text = f"{number}.{text}"
+            elif i == 0:  # a set-up position with the second player to move
+                number = 1
+                text = f"1...{text}"
+            previous = mover
+            out.append((text + " ", mover))
+        return out
+
+    def board_text(self, size: int) -> str:
+        return self.spec.board_text(size)
+
+    def board(self, parent: tk.Misc, size: int | None = None, **kw) -> HexBoard | SquareBoard:
+        size = size or self.spec.default_size
+        if self.spec.look.style == "hex":
+            return HexBoard(parent, size, **kw)
+        return SquareBoard(parent, size, game=self.spec, **kw)
+
+    def playable(self, cell: int, size: int) -> bool:
+        return self.spec.look.playable == "all" or is_dark(cell, size)
 
     def clamp_size(self, value, default: int | None = None) -> int:
         """The nearest playable board size."""
@@ -264,6 +359,9 @@ class GameView:
         except (TypeError, ValueError):
             return default or self.spec.default_size
         return min(self.spec.sizes, key=lambda s: (abs(s - v), s))
+
+    def start_board(self, size: int) -> list[int]:
+        return list(self.spec.new(size).board)
 
     def replay(self, moves: Sequence[int], size: int) -> list:
         """The states after 0, 1, ..., len(moves) moves (a broken move list stops early)."""
@@ -277,14 +375,23 @@ class GameView:
             out.append(state.copy())
         return out
 
-    def result_text(self, winner: int, moves: int) -> str:
+    def check_square(self, state) -> int | None:
+        """The square of a king in check (chess), for the board."""
+        in_check = getattr(state, "in_check", None)
+        if in_check is None or (state.is_terminal() and not state.winner):
+            return None
+        return state.king(state.to_play) if in_check() else None
+
+    def result_text(self, winner: int, moves: int, state=None) -> str:
+        reason = getattr(state, "reason", "") if state is not None else ""
+        why = f" ({reason})" if reason else ""
         if winner == 0:
-            return f"Draw after {moves} moves"
-        return f"{self.player(winner)} wins after {moves} moves"
+            return f"Draw after {moves} moves{why}"
+        return f"{self.player(winner)} wins after {moves} moves{why}"
 
     def labels_of_moves(self, moves: Sequence[int], size: int) -> list[str] | None:
-        """Hex: each stone numbered by its move; Checkers has no such labels."""
-        if self.name != "hex":
+        """Placed stones numbered by their move; moving pieces have no such labels."""
+        if not self.numbered:
             return None
         labels = [""] * (size * size)
         for i, m in enumerate(moves):

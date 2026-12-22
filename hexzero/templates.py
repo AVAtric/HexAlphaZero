@@ -17,12 +17,27 @@ from pathlib import Path
 from typing import Any
 
 from .config import META_SECTION, Config, config_from_dict, validate
+from .games import GAME_MODULES, GAMES
 from .runtime import BASE_TEMPLATES_DIR
 from .fileio import replace_file
 
 TEMPLATES_DIR = "templates"
 LEGACY_DIR = "configs"                # name of the folder before version 0.3
-BASE_TEMPLATES = ("smoke", "hex7", "hex9", "hex11", "checkers6", "checkers8")
+
+
+def _base_templates(directory: Path) -> tuple[str, ...]:
+    """The shipped templates (one ``.toml`` per template in ``hexzero/base_templates``): ``smoke``
+    first, then by game in the order of the game chooser and by board size. A new game adds its
+    templates by adding files."""
+    def order(name: str):
+        game = name.rstrip("0123456789")
+        size = name[len(game):]
+        rank = GAME_MODULES.index(game) if game in GAME_MODULES else len(GAME_MODULES)
+        return (name != "smoke", rank, game, int(size) if size else 0)
+    return tuple(sorted((p.stem for p in Path(directory).glob("*.toml")), key=order))
+
+
+BASE_TEMPLATES = _base_templates(BASE_TEMPLATES_DIR)
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
 
 
@@ -45,11 +60,12 @@ SCHEMA: dict[str, dict] = {
     "device": _f("Training device", "Where the network is trained. 'auto' picks an NVIDIA GPU (cuda), "
                  "then the Apple GPU (mps), then the CPU. Self-play uses CPU worker processes unless the "
                  "device is cuda.", "basic", choices=["auto", "cpu", "mps", "cuda"]),
-    "game.name": _f("Game", "The game the agent learns: Hex or Checkers (English draughts). Fixed for "
-                    "a run.", "basic", choices=["hex", "checkers"]),
+    "game.name": _f("Game", "The game the agent learns: " + ", ".join(g.title for g in GAMES.values())
+                    + ". Fixed for a run.", "basic", choices=list(GAMES)),
     "game.board_size": _f("Board size", "Board size (n x n). Hex: 3 to 19; training cost grows steeply "
                           "with the size: 5 learns in minutes, 7 in an hour or two, 9 and larger need a "
-                          "GPU and much longer. Checkers: 6, 8 (the standard board) or 10.", "basic",
+                          "GPU and much longer. Checkers: 6, 8 (the standard board) or 10. Chess: 8, or 6 "
+                          "for Los Alamos chess (no bishops, no castling), which learns much faster.", "basic",
                           min=3, max=19, unit="cells"),
     "model.blocks": _f("Residual blocks", "Depth of the network. More blocks can represent stronger play "
                        "but every position costs more to evaluate.", "basic", min=1, max=40),

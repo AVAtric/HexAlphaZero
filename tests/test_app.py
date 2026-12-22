@@ -52,20 +52,30 @@ def test_desktop_helpers():
     assert widgets.heat_colour(0) == "#262c3b" and widgets.diverging_colour(1) == "#3dd68c"
 
 
-def test_stone_pictures():
-    """The shipped stones decode, are round (transparent corners) and scale without fringes."""
+def test_piece_pictures():
+    """Every picture a game names is shipped, decodes, has transparent corners and scales without
+    fringes; the stones are round."""
     import numpy as np
-    from hexzero.desktop import stones
+    from hexzero.desktop import pieces
+    from hexzero.games import GAMES
 
-    for name in stones.FILES.values():
-        img = stones.png_decode((stones.STONE_DIR / name).read_bytes())
-        assert img.shape == (256, 256, 4) and img[0, 0, 3] == 0 and img[128, 128, 3] == 255
-        small = stones.resample(img, 37)
-        assert small.shape == (37, 37, 4) and small[0, 0, 3] == 0 and small[18, 18, 3] == 255
-        edge = small[small[..., 3] > 0]
-        assert edge[..., :3].max(axis=1).min() > 20  # no dark halo where the stone meets the background
+    names = {name for g in GAMES.values() for name in g.look.pieces.values()}
+    assert names <= set(pieces.PieceImages().names())
+    for name in names:
+        img = pieces.png_decode((pieces.PIECE_DIR / f"{name}.png").read_bytes())
+        assert img.shape == (256, 256, 4) and img[0, 0, 3] == 0
+        small = pieces.resample(img, 37)
+        assert small.shape == (37, 37, 4) and small[0, 0, 3] == 0
+        if name.startswith("stone-"):
+            assert img[128, 128, 3] == 255 and small[18, 18, 3] == 255
+    # scaling works on premultiplied alpha: a white disc keeps white edges (no dark halo)
+    yy, xx = np.mgrid[:256, :256]
+    disc = np.zeros((256, 256, 4), np.uint8)
+    disc[(yy - 127.5) ** 2 + (xx - 127.5) ** 2 < 120 ** 2] = 255
+    edge = pieces.resample(disc, 37)
+    assert edge[edge[..., 3] > 0][..., :3].min() == 255
     sample = np.random.default_rng(0).integers(0, 256, (5, 7, 4), dtype=np.uint8)
-    assert (stones.png_decode(stones.png_encode(sample)) == sample).all()
+    assert (pieces.png_decode(pieces.png_encode(sample)) == sample).all()
 
 
 def _display_available() -> bool:

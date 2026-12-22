@@ -6,7 +6,7 @@ import torch
 from hexzero.agent import AlphaZeroAgent
 from hexzero.config import ModelConfig, load_config, parse_override
 from hexzero.evaluator import NeuralEvaluator
-from hexzero.game import HexState
+from hexzero.games.hex import HexState
 from hexzero.network import HexNet
 from hexzero.pipeline import AlphaZeroPipeline
 from hexzero.replay_buffer import ReplayBuffer

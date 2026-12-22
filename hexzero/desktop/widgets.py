@@ -13,11 +13,13 @@ from tkinter import ttk
 from typing import Any, Callable, Sequence
 
 from . import theme
-from .stones import stones
+from ..games import get_game
+from .pieces import pieces
 from .theme import px
 
 log = logging.getLogger("hexalphazero.gui")
 COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+HEX_LOOK = get_game("hex").look
 NEIGHBOURS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, 1), (1, -1))  # as in hexzero/game.py
 
 
@@ -554,8 +556,8 @@ class HexBoard(tk.Canvas):
             if player:
                 base, light = ((theme.X_COLOUR, theme.X_LIGHT) if player == 1 else (theme.O_COLOUR, theme.O_LIGHT))
                 r = s * 0.66
-                image = stones().get(self, player, round(2 * r)) if v else None
-                if image is not None:  # the stone picture (hexzero/desktop/stones/)
+                image = pieces().get(self, HEX_LOOK.pieces[player], round(2 * r)) if v else None
+                if image is not None:  # the stone picture (hexzero/desktop/pieces/)
                     self.create_image(round(cx), round(cy), image=image)
                 elif v:  # flat stone if the picture is not available
                     self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=base, outline="")
@@ -766,10 +768,12 @@ class SplitBar(ttk.Frame):
 
 
 class EvalBar(tk.Canvas):
-    """Win probability of X (red, left) against O (blue, right)."""
+    """Win probability of player +1 (left) against player -1 (right)."""
 
-    def __init__(self, parent: tk.Misc, background: str = theme.BG):
+    def __init__(self, parent: tk.Misc, background: str = theme.BG, names: tuple[str, str] = ("X", "O"),
+                 colours: tuple[str, str] = (theme.X_COLOUR, theme.O_COLOUR)):
         super().__init__(parent, height=px(22), background=background, highlightthickness=0)
+        self.names, self.colours = names, colours
         self.value: float | None = None
         self.bind("<Configure>", lambda e: self._draw())
 
@@ -785,10 +789,18 @@ class EvalBar(tk.Canvas):
             self.create_text(w / 2, h / 2, text="no evaluation yet", fill=theme.MUTED, font=("HexSmall",))
             return
         p = (self.value + 1) / 2
-        self.create_rectangle(0, 0, w * p, h, fill=theme.X_COLOUR, outline="")
-        self.create_rectangle(w * p, 0, w, h, fill=theme.O_COLOUR, outline="")
-        self.create_text(px(8), h / 2, text=f"X {100 * p:.0f}%", anchor="w", fill="#ffffff", font=("HexBold",))
-        self.create_text(w - px(8), h / 2, text=f"O {100 * (1 - p):.0f}%", anchor="e", fill="#ffffff", font=("HexBold",))
+        (a, b), (ca, cb) = self.names, self.colours
+        self.create_rectangle(0, 0, w * p, h, fill=ca, outline="")
+        self.create_rectangle(w * p, 0, w, h, fill=cb, outline="")
+        self.create_text(px(8), h / 2, text=f"{a} {100 * p:.0f}%", anchor="w", fill=readable_on(ca), font=("HexBold",))
+        self.create_text(w - px(8), h / 2, text=f"{b} {100 * (1 - p):.0f}%", anchor="e", fill=readable_on(cb),
+                         font=("HexBold",))
+
+
+def readable_on(colour: str) -> str:
+    """Black or white text, whichever reads better on ``colour`` ("#rrggbb")."""
+    r, g, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    return "#111111" if 0.299 * r + 0.587 * g + 0.114 * b > 150 else "#ffffff"
 
 
 def labelled(parent: tk.Misc, text: str, widget_factory: Callable[[tk.Misc], tk.Widget],

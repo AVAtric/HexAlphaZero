@@ -10,24 +10,12 @@ from typing import Any
 
 from .. import theme
 from ..theme import px
-from ..widgets import ScrollFrame, SplitBar, Stats, Tooltip, WrapLabel, card, duration, fill_tree, hours, make_tree, page_header
+from ..widgets import (ScrollFrame, SplitBar, Stats, Tooltip, WrapLabel, card, duration, fill_tree, hours, make_tree,
+                       page_header, size_box)
 from ..app import Page
 from .common import of_game
 from ...services import available_devices
 
-CHECKERS_SIZE_TEXT = {
-    6: "Small board, two rows of men each. Sound play within about an hour on a CPU.",
-    8: "The standard board. Learns steadily over many hours; a GPU helps.",
-    10: "Large board, four rows of men each. GPU and days of training.",
-}
-DEFAULT_TEMPLATE = {"hex": "hex7", "checkers": "checkers6"}
-SIZE_TEXT = {
-    5: "Learned in minutes; good to see AlphaZero work end to end.",
-    7: "Recommended start. Strong play within an hour or two on a modern CPU or Mac.",
-    9: "Much deeper game. Needs a GPU or a long time on a CPU (many hours).",
-    11: "Classic tournament size. GPU and a day or more.",
-    13: "Very demanding: a strong GPU and several days.",
-}
 GOAL_TEXT = {
     "test": "Runs a few tiny iterations. Use it to check that your installation and computer work.",
     "casual": "A smaller network that learns quickly. Good for a first real agent.",
@@ -212,7 +200,7 @@ class TemplatesPage(Page):
                          ["error"] if t.get("error") else ["muted"] if t["base"] else []))
         fill_tree(self.tree, rows)
         if self.selected is None and self.items:
-            self.selected = next((t["name"] for t in self.items if t["name"] == DEFAULT_TEMPLATE.get(self.view.name)),
+            self.selected = next((t["name"] for t in self.items if t["name"] == self.view.spec.planning.default_template),
                                  self.items[0]["name"])
         if self.selected and self.tree.exists(self.selected) and self.tree.selection() != (self.selected,):
             self.tree.selection_set(self.selected)
@@ -361,7 +349,7 @@ class TemplatesPage(Page):
     def _new(self) -> None:
         if not self._discard_ok():
             return
-        base = next((t for t in self.items if t["name"] == DEFAULT_TEMPLATE.get(self.view.name) and not t.get("error")),
+        base = next((t for t in self.items if t["name"] == self.view.spec.planning.default_template and not t.get("error")),
                     next((t for t in self.items if not t.get("error")), None))
         self.open_editor(base, True, base["values"] if base else None, name="my-template", description="")
 
@@ -379,6 +367,12 @@ class TemplatesPage(Page):
         self.mode = "editor"
         self.tabs.select(0)
         self._render_editor()
+
+    def _first_size(self) -> int:
+        """The board size the wizard suggests first: that of the game's default template."""
+        t = next((t for t in self.items if t["name"] == self.view.spec.planning.default_template
+                  and not t.get("error")), None)
+        return t["values"]["game"]["board_size"] if t else self.view.spec.default_size
 
     def _defaults(self) -> dict:
         out: dict = {}
@@ -581,7 +575,7 @@ class TemplatesPage(Page):
         if self.mode != "detail" and self.mode != "wizard" and not self._discard_ok():
             return
         self.wiz = {"step": 0, "answers": {"goal": "casual", "game": self.view.name,
-                                           "board_size": 7 if self.view.name == "hex" else 6,
+                                           "board_size": self._first_size(),
                                            "hours": 2.0, "device": "auto"}, "result": None}
         self.mode = "wizard"
         self.tabs.select(0)
@@ -613,21 +607,25 @@ class TemplatesPage(Page):
                           a["goal"], lambda k: self._answer("goal", k))
         elif w["step"] == 1:
             WrapLabel(body, text="Which board size? Larger boards are harder and need much more computation.").pack(fill="x", pady=(0, px(8)))
-            hex_game = self.view.name == "hex"
-            texts = SIZE_TEXT if hex_game else CHECKERS_SIZE_TEXT
-            self._choices(body, [(n, f"{n}x{n}", texts[n]) for n in texts], a["board_size"],
+            spec = self.view.spec
+            notes = spec.planning.sizes
+            self._choices(body, [(n, spec.size_label(n), text)
+                                 for n, text in notes.items()], a["board_size"],
                           lambda n: self._answer("board_size", n), columns=3)
             self.size_var = tk.StringVar(value=str(a["board_size"]))
-            if hex_game:
+            others = [s for s in spec.sizes if s not in notes]
+            if others:  # sizes without a note: a spin box
+                lo, hi = spec.sizes[0], spec.sizes[-1]
                 other = ttk.Frame(body)
                 other.pack(anchor="w", pady=(px(10), 0))
-                ttk.Label(other, text="Other size (3 to 19): ").pack(side="left")
-                ttk.Spinbox(other, from_=3, to=19, textvariable=self.size_var, width=5,
-                            command=lambda: self._answer("board_size", self._int(self.size_var, 7, 3, 19))).pack(side="left")
-            if a["board_size"] >= (9 if hex_game else 10) and not hw.get("cuda") and not hw.get("mps"):
-                better = "7x7" if hex_game else "6x6 or 8x8"
-                ttk.Label(body, text=f"No GPU found on this computer: {better} is a much better choice.",
-                          style="Warn.TLabel").pack(anchor="w", pady=(px(8), 0))
+                ttk.Label(other, text=f"Other size ({lo} to {hi}): ").pack(side="left")
+                size_box(other, self.size_var, spec.sizes).pack(side="left")
+                ttk.Button(other, text="Use", style="Small.TButton",
+                           command=lambda: self._answer("board_size", self.view.clamp_size(self.size_var.get()))
+                           ).pack(side="left", padx=px(6))
+            if a["board_size"] >= spec.planning.gpu_from and not hw.get("cuda") and not hw.get("mps"):
+                ttk.Label(body, text=f"No GPU found on this computer: {spec.planning.cpu_choice} is a much better "
+                                     "choice.", style="Warn.TLabel").pack(anchor="w", pady=(px(8), 0))
         elif w["step"] == 2:
             WrapLabel(body, text="How much time can the computer train? The wizard fits the number of iterations to this "
                                  "budget, using the speed it measured on this computer. You can stop and resume training "

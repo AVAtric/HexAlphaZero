@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from .config import TrainConfig
+from .games import get_game
 from .network import HexNet, build_input
 from .replay_buffer import ReplayBuffer
 
@@ -24,17 +25,10 @@ class LossTerms:
 
 
 def illegal_moves(game: str, planes: torch.Tensor) -> torch.Tensor | None:
-    """Actions that cannot be legal in the (canonical) positions ``planes``; they are left out of the
-    policy. Hex: occupied cells. Checkers: squares without an own piece, and backward moves of men
-    (the exact legal moves depend on captures elsewhere; the targets put no weight on the others)."""
-    if game == "hex":
-        return (planes[:, 0] + planes[:, 1]).flatten(1) > 0
-    if game == "checkers":
-        men, kings = planes[:, 0].flatten(1) > 0, planes[:, 1].flatten(1) > 0
-        forward, backward = ~(men | kings), ~kings
-        # kinds: step / jump x directions up-left, up-right, down-left, down-right (canonical: up)
-        return torch.cat([forward, forward, backward, backward] * 2, dim=1)
-    return None
+    """Actions that cannot be legal in the (canonical) positions ``planes`` (the game's ``prune``);
+    they are left out of the policy."""
+    prune = get_game(game).prune
+    return prune(planes) if prune else None
 
 
 def compute_loss(model: HexNet, planes: torch.Tensor, target_pi: torch.Tensor, target_v: torch.Tensor,

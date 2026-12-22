@@ -122,7 +122,7 @@ class AlphaZeroPipeline:
         if t.steps_per_iteration > 0:
             return t.steps_per_iteration
         n2 = self.cfg.game.board_size ** 2
-        est_samples = sp.games_per_iteration * (self.game.length_factor * n2) * mc.full_search_prob
+        est_samples = sp.games_per_iteration * (self.game.planning.schedule_ratio * n2) * mc.full_search_prob
         return max(1, math.ceil(est_samples * t.sample_reuse / t.batch_size))
 
     def _resume(self, path: Path) -> None:

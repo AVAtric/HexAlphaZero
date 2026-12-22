@@ -2,6 +2,28 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+- **Chess**: HexAlphaZero now also learns Chess: the full rules on 8x8 (castling, en passant,
+  promotion to any piece, checkmate and stalemate; draws by the fifty-move rule, threefold repetition
+  and insufficient material) and Los Alamos chess on 6x6 (no bishops, no castling, no double pawn
+  step), which trains in hours instead of weeks. Templates `chess6` and `chess8`; the wizard, time
+  estimates and the learning engine know the new game. The move generator is checked against the
+  standard perft counts. The network sees the board from the side to move (20 input planes) and
+  chooses among 73 move types per square, as AlphaZero did.
+- Play: click a piece and then its target square; a promotion asks for the piece. The king in check is
+  marked, moves are written in standard notation (`Nf3`, `exd5`, `O-O`, `e8=Q+`) and numbered by round
+  (`1.e4 e5 2.Nf3`), and a finished game names its reason (checkmate, stalemate, repetition, ...).
+  Game review and the position explorer (all twelve pieces) work for Chess as well.
+- **Checkers** is played with black and white stones; Black moves first, from the bottom.
+- **Pieces and stones** are drawn from pictures (`hexzero/desktop/pieces/`, made from `img/` by
+  `packaging/make_pieces.py`); the evaluation bar and charts use the colours of the game.
+- **Ready for more games**: every game is one module in `hexzero/games/` that describes its rules, its
+  look in the window (board style, pieces, colours, editor palette) and its planning (wizard, time
+  estimates, sizes). No page, the wizard and the trainer contain any game-specific code any more.
+- Closing the window twice no longer raises an error.
+- 1.4.0 was tagged but its release was not published (the macOS build machines were not available);
+  its changes are part of this release.
+
 ## 1.4.0
 - **Checkers**: HexAlphaZero now also learns Checkers (English draughts) on 6x6, 8x8 and 10x10 boards:
   compulsory captures, multi-jumps (each jump is one move of the same player), kings, and draws after
@@ -16,7 +38,7 @@ The release workflow publishes the section of a version as its GitHub release no
   position explorer (men and kings of both sides) work for Checkers as well.
 - Arena and tournaments count a draw as half a point and show the draws.
 - Engine: the network, search, training, replay buffer, self-play and evaluation work with any game
-  through one interface (`hexzero/games.py`). Old configurations, checkpoints and saved games are Hex.
+  through one interface (`hexzero/games/`). Old configurations, checkpoints and saved games are Hex.
 - The smoke test of the packaged application opens every page in both games.
 
 ## 1.3.2
