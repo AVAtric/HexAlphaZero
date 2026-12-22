@@ -2,7 +2,7 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
-## Unreleased
+## 1.6.0
 - **Reversi**: HexAlphaZero now also learns Reversi (Othello rules and start position) on 6x6, 8x8
   and 10x10 boards. A player without a move passes; the game ends when neither can move and the
   player with more stones wins (draws count). Templates `reversi6` and `reversi8`; the wizard, time
