@@ -88,7 +88,7 @@ def _cmd_play(args: argparse.Namespace) -> None:
     game, size = agent.game, agent.board_size
     human = {"first": 1, "second": -1, "none": 0}[args.human]
     state = agent.new_game()
-    print(f"{game.title} on {size}x{size}. Enter moves like {game.notation}. 'quit' to stop.")
+    print(f"{game.title} on {game.size_label(size)}. Enter moves like {game.notation}. 'quit' to stop.")
     while not state.is_terminal():
         print()
         print(state.render())
@@ -101,12 +101,12 @@ def _cmd_play(args: argparse.Namespace) -> None:
             if text.lower() in ("quit", "exit", "q"):
                 return
             try:
-                state.play(game.parse_move(text, size))
+                state.play(game.parse_move(text, size, state))
             except ValueError as exc:
                 print(f"  {exc}")
         else:
             info = agent.analyse(state)
-            print(f"AI plays {game.move_name(info.action, size)}  ({info.describe(size, game.name)})")
+            print(f"AI plays {game.move_text(state, info.action)}  ({info.describe(state, game)})")
             state.play(info.action)
     print()
     print(state.render())
@@ -116,6 +116,7 @@ def _cmd_play(args: argparse.Namespace) -> None:
 
 def _cmd_templates(args: argparse.Namespace) -> None:
     from .advisor import estimate
+    from .games import game_of, get_game
     from .learning import LearningEngine
     from .templates import TemplateStore
 
@@ -128,7 +129,8 @@ def _cmd_templates(args: argparse.Namespace) -> None:
         v = t["values"]
         est = estimate(v, knowledge)
         kind = "base" if t["base"] else ("adaptive" if t["adaptive"] else "user")
-        print(f"{t['name']:<16} {kind:<8} {v['game']['board_size']}x{v['game']['board_size']}  "
+        board = get_game(game_of(v)).board_text(v["game"]["board_size"])
+        print(f"{t['name']:<16} {kind:<8} {board:<16} "
               f"net {v['model']['blocks']}x{v['model']['channels']:<4} sims {v['mcts']['num_simulations']:<5} "
               f"iterations {v['train']['iterations']:<5} ~{est['total_hours']:.1f} h ({est['confidence']})")
         if t.get("description"):
@@ -162,6 +164,7 @@ def _fail(exc: Exception) -> None:
 
 
 def _cmd_runs(args: argparse.Namespace) -> None:
+    from .games import game_of_item, get_game
     from .utils import size_text
     s = _services(args)
     runs = s.ws.runs()
@@ -169,12 +172,12 @@ def _cmd_runs(args: argparse.Namespace) -> None:
     if not runs:
         print("No training runs yet. Start one with:  hexalphazero train --template hex7")
         return
-    print(f"{'run':<24} {'state':<12} {'iterations':>11} {'board':>6} {'on disk':>10} {'freeable':>10}")
+    print(f"{'run':<24} {'state':<12} {'iterations':>11}  {'board':<16} {'on disk':>10} {'freeable':>10}")
     for r in runs:
         u = s.ws.disk_usage(r["name"])
+        board = get_game(game_of_item(r)).board_text(r["board_size"]) if r["board_size"] else "?"
         print(f"{r['name']:<24} {r['status'].get('state', '?'):<12} {r['completed']:>5} / {r['iterations'] or '?':<5}"
-              f"{r['board_size'] or '?':>4}x{r['board_size'] or '?':<2} {size_text(u['total']):>10} "
-              f"{size_text(u['freeable']):>10}")
+              f"  {board:<16} {size_text(u['total']):>10} {size_text(u['freeable']):>10}")
 
 
 def _cmd_stop(args: argparse.Namespace) -> None:

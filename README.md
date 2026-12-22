@@ -5,7 +5,7 @@
 <h1 align="center">HexAlphaZero</h1>
 
 <p align="center">
-  <b>Build your own AI for the board games <a href="https://en.wikipedia.org/wiki/Hex_(board_game)">Hex</a>, <a href="https://en.wikipedia.org/wiki/English_draughts">Checkers</a> and <a href="https://en.wikipedia.org/wiki/Chess">Chess</a>, the way AlphaZero learned Go and chess.</b><br>
+  <b>Build your own AI for the board games <a href="https://en.wikipedia.org/wiki/Hex_(board_game)">Hex</a>, <a href="https://en.wikipedia.org/wiki/English_draughts">Checkers</a>, <a href="https://en.wikipedia.org/wiki/Chess">Chess</a> and <a href="https://en.wikipedia.org/wiki/Reversi">Reversi</a>, the way AlphaZero learned Go and chess.</b><br>
   It learns only by playing against itself: no human games, no hand-written strategy.
 </p>
 
@@ -35,14 +35,23 @@
 |---|---|---|
 | Play against the included 7x7 network right after the download, or let two agents play each other. **Hint** suggests a move, and **Show what the agent thinks** colours the board by what the AI is considering. | A wizard asks four questions (goal, board size, time, device), chooses every setting and estimates the training time on your computer. Training runs in the background and can be stopped and resumed at any time. | The Training page explains progress in plain words. **Expert mode** adds a control room that shows how the AI decides: its first intuition, what its search found and the lines it expects. |
 
-- **Three games**: Hex on any board from 3x3 to 19x19, Checkers (English draughts) on 6x6, 8x8 and
-  10x10, and Chess with the full rules on 8x8 or as Los Alamos chess on 6x6. The game is chosen at the
-  top left of the window; every page then shows the runs, networks, templates and games of that game.
-  A new game is one module in `hexzero/games/`: the engine, the window and the wizard need no change.
+<p align="center">
+  <img src="img/games.jpeg" alt="The four games in the window, each with the analysis of the search: Hex 7x7, Checkers, Chess and Reversi" width="860">
+</p>
+
+- **Four games**: Hex on any board from 3x3 to 19x19, Checkers (English draughts) on 6x6, 8x8 and
+  10x10, Chess with the full rules on 8x8 or as Los Alamos chess on 6x6, and Reversi (Othello) on 6x6,
+  8x8 and 10x10. The game is chosen at the top left of the window; every page then shows the runs,
+  networks, templates and games of that game. A new game is one module in `hexzero/games/`: the
+  engine, the window and the wizard need no change, and a common test suite checks every game.
+- **Made for experiments**: every rule engine is checked against published move counts (perft for
+  Chess and Reversi), every run stores its full configuration, seed and the software versions, device
+  and source commit it ran with (`environment.json`), and its metrics as JSON lines for your own
+  analysis.
 - **No programming or AI knowledge needed**: a guide on the Overview page leads from the first template to the first game against your own agent.
 - **Learns from its own use**: every run teaches the software how fast your computer is and which settings learn faster. Only statistically certain findings change templates, and every change can be reverted.
 - **Everything included**: native desktop app for Windows, macOS and Linux (no Python, no browser), Arena matches and tournaments with Elo ratings, game review with mistake detection, opening statistics, and a complete command line.
-- **A real AlphaZero**: self-play with a batched Monte-Carlo tree search (PUCT), a residual network for any board size, evaluation against the previous best network and a fixed search engine. Multi-jumps of Checkers, castling, en passant and promotions of Chess, and draws are handled by the same search.
+- **A real AlphaZero**: self-play with a batched Monte-Carlo tree search (PUCT), a residual network for any board size, evaluation against the previous best network and a fixed search engine. Multi-jumps of Checkers, castling, en passant and promotions of Chess, passes of Reversi, and draws are handled by the same search; training data is augmented by the symmetries of the board where the rules have them (Hex: 180-degree rotation; Reversi: all eight).
 
 ## Download
 
@@ -84,11 +93,11 @@ chooses another one).
 
 ## Your first agent in three steps
 
-Start HexAlphaZero and choose the game at the top left (Hex, Checkers or Chess). The **Overview** page shows
+Start HexAlphaZero and choose the game at the top left (Hex, Checkers, Chess or Reversi). The **Overview** page shows
 these three steps and marks the next one.
 
 1. **Plan your agent.** Click **Open the wizard** and answer four questions: what you want (a quick
-   test, a good agent, or as strong as possible), the board size (Hex 7x7, Checkers 6x6 or Los Alamos chess 6x6 are good starts), how long the
+   test, a good agent, or as strong as possible), the board size (Hex 7x7, Checkers 6x6, Los Alamos chess 6x6 or Reversi 6x6 are good starts), how long the
    computer may train, and on which device. The wizard chooses and explains all settings and estimates
    the training time.
 2. **Train it.** Press **Start training**. The **Training** page shows the progress and says in plain
@@ -109,6 +118,7 @@ The [wiki](https://github.com/AVAtric/HexAlphaZero/wiki) explains every part in 
 | [The window](https://github.com/AVAtric/HexAlphaZero/wiki/The-Window) | Every page, the game switch, Expert mode and the control room, Settings, disk space, log files. |
 | [Checkers](https://github.com/AVAtric/HexAlphaZero/wiki/Checkers) | The rules as played here, the notation, how moves are entered, and how the network sees the board. |
 | [Chess](https://github.com/AVAtric/HexAlphaZero/wiki/Chess) | The rules of both board sizes, draws, notation, promotions, and how the network sees the board and encodes moves. |
+| [Reversi](https://github.com/AVAtric/HexAlphaZero/wiki/Reversi) | The rules (Othello start, passes, scoring), the notation, what is known about the solved boards, and how the network sees the board. |
 | [Command line](https://github.com/AVAtric/HexAlphaZero/wiki/Command-Line) | `train`, `runs`, `stop`, `clean`, `delete`, `templates`, `insights`, `play`, `arena`, `plot`, and the project folder. |
 | [Templates and learning](https://github.com/AVAtric/HexAlphaZero/wiki/Templates-and-Learning) | Templates, the wizard, time estimates, the most important settings, and how the software learns from its runs. |
 | [Installation from source](https://github.com/AVAtric/HexAlphaZero/wiki/Installation-from-Source) | Python 3.14 with conda, venv or uv; NVIDIA GPUs; running the tests. |

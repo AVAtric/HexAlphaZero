@@ -9,6 +9,24 @@ import torch
 from .fileio import replace_file
 
 
+def _dihedral(planes: np.ndarray, policy: np.ndarray, n: int, rng: np.random.Generator):
+    """Each sample in one of the eight symmetries of the square (4 rotations, each optionally
+    mirrored), drawn uniformly; the policy (one value per square) is transformed with its planes."""
+    pol = policy.reshape(len(policy), n, n)
+    k = rng.integers(0, 8, size=len(policy))
+    out_planes, out_pol = planes.copy(), pol.copy()
+    for t in range(1, 8):
+        sel = k == t
+        if not sel.any():
+            continue
+        p, q = planes[sel], pol[sel]
+        if t >= 4:  # mirror left-right
+            p, q = p[..., ::-1], q[..., ::-1]
+        out_planes[sel] = np.rot90(p, t % 4, axes=(2, 3))
+        out_pol[sel] = np.rot90(q, t % 4, axes=(1, 2))
+    return out_planes, out_pol.reshape(len(policy), n * n)
+
+
 class ReplayBuffer:
     """Stores canonical training samples.
 
@@ -64,7 +82,9 @@ class ReplayBuffer:
         planes = self.planes[pick]
         policy = self.policy[pick]
         value = self.value[pick]
-        if augment and self.symmetry == "rot180":
+        if augment and self.symmetry == "dihedral" and policy.shape[1] == self.board_size ** 2:
+            planes, policy = _dihedral(planes, policy, self.board_size, rng)
+        elif augment and self.symmetry == "rot180":
             # 180-degree rotation keeps every edge assignment; it reverses the flat index order.
             flip = rng.random(batch_size) < 0.5
             if flip.any():

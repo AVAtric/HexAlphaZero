@@ -345,11 +345,11 @@ def _prune(planes):
 
 def _expectation(n: int) -> str:
     if n <= 6:
-        return ("6x6 checkers is small: the agent learns sound play within an hour on a CPU and the games "
-                "are often drawn between strong players.")
+        return ("6x6 checkers is small: a first run takes well under an hour on a CPU, and games between "
+                "strong players are often drawn.")
     if n <= 8:
-        return ("8x8 checkers (the standard board) learns steadily for many hours; the first sensible "
-                "play (taking free pieces, crowning) appears within the first hour.")
+        return ("8x8 checkers (the standard board) learns over many hours; the evaluation chart shows the "
+                "progress against the rollout MCTS.")
     return "10x10 needs a GPU and days of training to play well."
 
 
@@ -374,7 +374,7 @@ SPEC = GameSpec(
         # profile of a board with about as many cells as dark squares fits
         profile=lambda n: area_profile(n * n / 2) + 1, temperature=lambda n: 2 * n, gpu_from=10,
         cpu_choice="6x6 or 8x8",
-        sizes={6: "Small board, two rows of men each. Sound play within about an hour on a CPU.",
+        sizes={6: "Small board, two rows of men each. A first agent in well under an hour on a CPU.",
                8: "The standard board. Learns steadily over many hours; a GPU helps.",
                10: "Large board, four rows of men each. GPU and days of training."},
         expectation=_expectation, default_template="checkers6",

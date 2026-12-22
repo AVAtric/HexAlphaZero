@@ -11,7 +11,7 @@ from hexzero.games.checkers import (KING, QUIET_PLIES, CheckersState, action_sou
                                     max_plies, parse_square, square_name, str_to_action)
 from hexzero.config import Config, MCTSConfig, config_from_dict, load_config, validate
 from hexzero.evaluator import RolloutEvaluator
-from hexzero.games import GAMES, game_of, get_game
+from hexzero.games import game_of, get_game
 from hexzero.learning import build_knowledge, size_key
 from hexzero.mcts import MCTS
 
@@ -170,7 +170,6 @@ def test_arena_counts_draws_half():
 
 
 def test_registry_and_old_files_default_to_hex():
-    assert set(GAMES) == {"hex", "checkers", "chess"}
     assert game_of({}) == "hex" and game_of({"game": {"name": "checkers"}}) == "checkers"
     cfg = config_from_dict({"game": {"board_size": 7}})
     assert cfg.game.name == "hex" and cfg.model.input_planes == 3 and cfg.model.policy_planes == 1

@@ -25,9 +25,9 @@ GOLD = "#f2c14e"
 FILES = "abcdefghijklmnopqrstuvwxyz"
 
 
-def square_name(cell: int, size: int) -> str:
+def square_name(cell: int, size: int, rows_from_top: bool = False) -> str:
     r, c = divmod(int(cell), size)
-    return f"{FILES[c]}{size - r}"
+    return f"{FILES[c]}{r + 1 if rows_from_top else size - r}"
 
 
 def is_dark(cell: int, size: int) -> bool:
@@ -46,6 +46,7 @@ class SquareBoard(tk.Canvas):
                          height=height or px(420), width=px(480))
         self.game = game or get_game("checkers")
         self.look = self.game.look
+        self._extent = pieces().set_extent(self.look.pieces.values())  # visible share of the pictures
         self.size = size
         self.on_click = on_click
         self.coords = coords
@@ -127,20 +128,20 @@ class SquareBoard(tk.Canvas):
 
     def _piece(self, v: int, cx: float, cy: float, s: float) -> None:
         look = self.look
-        diameter = s * look.piece_scale
+        seen = s * look.piece_fill  # what is seen of the piece
         name = look.pieces.get(v)
-        image = pieces().get(self, name, round(diameter)) if name else None
+        image = pieces().get(self, name, round(seen / self._extent)) if name else None
         if image is not None:
             self.create_image(round(cx), round(cy), image=image)
         else:  # a flat piece if the picture is missing
-            r = diameter * 0.42
+            r = seen / 2
             self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=look.colours[0 if v > 0 else 1], outline=theme.BG)
             if look.letters:
                 self.create_text(cx, cy, text=look.letters.get(abs(v), ""), fill=theme.BG, font=("HexBold",))
         if v in look.crowned:  # a gold ring with a dot (checkers kings)
-            k = diameter * 0.24
+            k = seen * 0.3
             self.create_oval(cx - k, cy - k, cx + k, cy + k, outline=GOLD, width=max(2, round(s * 0.07)))
-            d = diameter * 0.07
+            d = seen * 0.09
             self.create_oval(cx - d, cy - d, cx + d, cy + d, fill=GOLD, outline="")
 
     def _draw(self) -> None:
@@ -169,7 +170,8 @@ class SquareBoard(tk.Canvas):
                 fill = theme.BAD
             elif playable and idx == self._hover and clickable:
                 fill = look.hover
-            self.create_rectangle(x0, y0, x0 + s, y0 + s, fill=fill, outline="")
+            self.create_rectangle(x0, y0, x0 + s, y0 + s, fill=fill, outline=look.grid,
+                                  width=max(1, round(s * 0.03)) if look.grid else 1)
             if idx in last_squares:
                 self.create_rectangle(x0 + line / 2, y0 + line / 2, x0 + s - line / 2, y0 + s - line / 2,
                                       outline=theme.ACCENT, width=line)
@@ -198,9 +200,11 @@ class SquareBoard(tk.Canvas):
             for r in range(n):
                 y = oy + (r + 0.5) * s
                 for x in (ox - px(10), ox + n * s + px(10)):
-                    self.create_text(x, y, text=str(n - r), fill=theme.MUTED, font=("HexSmall",))
+                    self.create_text(x, y, text=str(r + 1 if look.rows_from_top else n - r), fill=theme.MUTED,
+                                     font=("HexSmall",))
         if self._hover is not None:
-            self.create_text(px(6), px(6), text=square_name(self._hover, n), anchor="nw", fill=theme.MUTED,
+            self.create_text(px(6), px(6), text=square_name(self._hover, n, look.rows_from_top), anchor="nw",
+                             fill=theme.MUTED,
                              font=("HexSmall",))
 
     # ------------------------------------------------------------ events
@@ -259,8 +263,10 @@ class MoveInput:
 
     def decorations(self, state, active: bool) -> dict:
         """``selected`` and ``targets`` for the board while the user is to move."""
-        if self.game.look.input == "place" or not active or state.is_terminal():
+        if not active or state.is_terminal():
             return {}
+        if self.game.look.input == "place":
+            return {"targets": list(state.legal_actions())} if self.game.look.show_legal else {}
         n = state.size
         legal = state.legal_actions()
         sources = self._sources(state)
@@ -310,19 +316,12 @@ class GameView:
 
     def line_text(self, state, moves: Sequence[int], limit: int | None = None) -> str:
         """A line of moves from ``state``, each written in its own position."""
-        s, out = state.copy(), []
-        for m in list(moves)[:limit]:
-            try:
-                out.append(self.move_text(s, m))
-                s.play(int(m))
-            except ValueError:  # not legal here (an old analysis): the plain notation
-                out.append(self.move_name(m, state.size))
-                break
-        return " ".join(out)
+        return self.spec.line_text(state, moves, limit)
 
     def move_list(self, states: Sequence, moves: Sequence[int]) -> list[tuple[str, int]]:
         """The game as (text, mover) pieces: placing games number every stone (``1.c3 2.d4``), games
-        with moving pieces number each round as players write them (``1.e4 e5 2.Nf3``)."""
+        with moving pieces number each round as players write them (``1.e4 e5 2.Nf3``). In games with
+        passes, a player who could not move gets a ``pass``."""
         out, number, previous = [], 0, None
         for i, m in enumerate(moves):
             mover = states[i].to_play
@@ -330,6 +329,11 @@ class GameView:
             if self.numbered:
                 out.append((f"{i + 1}.{text} ", mover))
                 continue
+            if self.spec.passes and previous == mover:  # the other player had no move
+                if mover == -1:
+                    number += 1
+                out.append((f"{number}.pass " if mover == -1 else "pass ", -mover))
+                previous = -mover
             if mover == 1 and previous != 1:
                 number += 1
                 text = f"{number}.{text}"

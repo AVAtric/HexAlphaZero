@@ -604,12 +604,16 @@ class HexBoard(tk.Canvas):
 
 
 # ---------------------------------------------------------------- charts
-def _nice_ticks(lo: float, hi: float, count: int = 5) -> list[float]:
+def _nice_ticks(lo: float, hi: float, count: int = 5, integer: bool = False) -> list[float]:
+    """Round tick values between ``lo`` and ``hi``; ``integer``: whole numbers only (moves,
+    iterations), so a short axis gets fewer ticks instead of fractions."""
     if hi <= lo:
         hi = lo + 1
     raw = (hi - lo) / max(1, count)
     mag = 10 ** math.floor(math.log10(raw))
     step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    if integer:
+        step = max(1, round(step))
     start = math.ceil(lo / step) * step
     return [start + i * step for i in range(int((hi - start) / step + 1e-9) + 1)]
 
@@ -671,7 +675,8 @@ class LineChart(tk.Canvas):
         for t in _nice_ticks(y0, y1, 4):
             self.create_line(left, Y(t), w - right, Y(t), fill=theme.BORDER)
             self.create_text(left - px(4), Y(t), text=_tick_text(t), anchor="e", fill=theme.MUTED, font=("HexSmall",))
-        for t in _nice_ticks(x0, x1, 5):
+        whole = all(float(x).is_integer() for x in xs)  # moves, iterations, simulations
+        for t in _nice_ticks(x0, x1, 5, integer=whole):
             self.create_text(X(t), h - bottom + px(4), text=_tick_text(t), anchor="n", fill=theme.MUTED, font=("HexSmall",))
         for ref in self.data.get("ref", []):
             if y0 <= ref <= y1:

@@ -39,4 +39,4 @@ simulations = 64
 baseline_simulations = 200
 
 [meta]
-description = "Checkers on the standard 8x8 board, 5x48 network. The first sensible play (taking free pieces, crowning) appears within the first hour; 150 iterations take several hours on a modern 8-core CPU or Apple Silicon Mac."
+description = "Checkers on the standard 8x8 board, 5x48 network. Several hours on a modern 8-core CPU or Apple Silicon Mac."

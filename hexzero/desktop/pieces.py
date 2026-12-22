@@ -89,7 +89,7 @@ class PieceImages:
     """Tk images of the pieces by name and diameter, cached (the boards redraw often). A picture that
     is missing or cannot be read gives ``None``: the board then draws a flat piece."""
 
-    LIMIT = 64  # resizing the window creates new sizes: keep the most recent ones
+    LIMIT = 160  # resizing the window creates new sizes: keep the most recent ones (12 chess pieces x 3 boards)
 
     def __init__(self, folder: Path = PIECE_DIR) -> None:
         self.folder = folder
@@ -107,6 +107,22 @@ class PieceImages:
             except (OSError, ValueError):
                 self._source[name] = None
         return self._source[name]
+
+    def extent(self, name: str) -> float:
+        """Share of the picture's width or height the piece itself covers (its shadow and margin left
+        out): boards size the pieces by what is seen, not by the picture. 1.0 if it cannot be read."""
+        src = self.source(name)
+        if src is None:
+            return 1.0
+        ys, xs = np.nonzero(src[..., 3] > 127)
+        if not len(xs):
+            return 1.0
+        return max(xs.max() - xs.min() + 1, ys.max() - ys.min() + 1) / max(src.shape[:2])
+
+    def set_extent(self, names) -> float:
+        """The largest extent of a set of pieces: one scale for a whole set keeps a pawn smaller than
+        its king."""
+        return max((self.extent(n) for n in names), default=1.0)
 
     def get(self, master: tk.Misc, name: str, diameter: int) -> tk.PhotoImage | None:
         if not self.available or diameter < 4:

@@ -2,6 +2,35 @@
 
 The release workflow publishes the section of a version as its GitHub release notes.
 
+## Unreleased
+- **Reversi**: HexAlphaZero now also learns Reversi (Othello rules and start position) on 6x6, 8x8
+  and 10x10 boards. A player without a move passes; the game ends when neither can move and the
+  player with more stones wins (draws count). Templates `reversi6` and `reversi8`; the wizard, time
+  estimates and the learning engine know the new game. The move generator matches the published
+  perft counts of 8x8 Othello. Training data is augmented by all eight symmetries of the square.
+  In the window the legal moves are marked, passes appear in the move list, and the explorer and game
+  review work as for the other games.
+- **Stone size**: pieces are sized by the visible part of their picture, so Checkers and Reversi
+  stones fill their squares as Hex stones fill their cells; chess pieces are sized as one set.
+- **Release builds**: the macOS build and test jobs use the `macos-26` runner image. The
+  `macos-15` arm64 machines were often not available ("The job was not acquired by Runner of type
+  hosted"), which stopped the 1.4.0 and 1.5.0 releases. Both were tagged but never published; their
+  changes are part of this release.
+- **Reproducibility**: every training session (start or resume) records the HexAlphaZero version,
+  source commit, Python, PyTorch and NumPy versions, device and machine in `environment.json` of the
+  run.
+- **Time estimates**: the in-process self-play speed is measured instead of assumed (it was up to ten
+  times too slow for large boards), estimates far outside the measured network sizes are extrapolated
+  from the nearest measurement, and very short test runs no longer distort the learned game length
+  and worker speed.
+- **Notation**: moves can be entered as players write them (`Nf3`, `O-O`, `c3xa1`) on the command
+  line; the command line prints moves, the expected line and board names in the notation of the game.
+- Charts with whole-number axes (moves, iterations) no longer show fractional ticks.
+- The control room no longer calls the value of one random playout "Network alone" when the rollout
+  engine analyses.
+- Template descriptions and the wizard state only measured results; a common test suite checks every
+  game against the same contract (state, notation, set-up positions, templates, symmetries).
+
 ## 1.5.0
 - **Chess**: HexAlphaZero now also learns Chess: the full rules on 8x8 (castling, en passant,
   promotion to any piece, checkmate and stalemate; draws by the fifty-move rule, threefold repetition

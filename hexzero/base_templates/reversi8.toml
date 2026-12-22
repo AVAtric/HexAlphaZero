@@ -1,0 +1,42 @@
+# AlphaZero for Reversi on the 8x8 Othello board.
+run_name = "reversi8"
+seed = 0
+
+[game]
+name = "reversi"
+board_size = 8
+
+[model]
+channels = 64
+blocks = 6
+
+[mcts]
+num_simulations = 160
+fast_simulations = 32
+full_search_prob = 0.25
+dirichlet_alpha = 1.0
+leaf_batch_size = 16
+
+[selfplay]
+games_per_iteration = 128
+concurrent_games = 32
+num_workers = -1
+temperature_moves = 8
+
+[train]
+iterations = 200
+batch_size = 512
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 250000
+min_replay_size = 4096
+sample_reuse = 4.0
+
+[eval]
+every = 10
+games = 40
+simulations = 100
+baseline_simulations = 400
+
+[meta]
+description = "Reversi on the 8x8 Othello board, 6x64 network. Many hours on a modern CPU or Apple Silicon Mac; a GPU helps."

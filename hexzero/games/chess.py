@@ -637,10 +637,10 @@ def _prune(planes):
 
 def _expectation(n: int) -> str:
     if n <= 6:
-        return ("Los Alamos chess (6x6) is learned within hours on a CPU: first the agent stops giving away "
-                "pieces, then it learns to checkmate.")
-    return ("8x8 chess is a long project: on a CPU expect a beginner's play after a day; a GPU and many days "
-            "are needed for good play. Start with 6x6 to see the progress sooner.")
+        return ("Los Alamos chess (6x6) is the quickest way to a chess agent: hours on a CPU. The evaluation "
+                "chart shows when it overtakes the rollout MCTS.")
+    return ("8x8 chess is a long project: a GPU and many days are needed for good play. Start with 6x6 to "
+            "see progress sooner.")
 
 
 SPEC = GameSpec(
@@ -662,7 +662,7 @@ SPEC = GameSpec(
                           (QUEEN, "queen"), (KING, "king"))}},
               setup=tuple((colour * p, f"{name} {LETTERS[p]}") for colour, name in ((WHITE, "White"), (BLACK, "Black"))
                           for p in (KING, QUEEN, ROOK, BISHOP, KNIGHT, PAWN)),
-              colours=("#ece6da", "#9aa3b5"), piece_scale=0.94, letters=LETTERS),
+              colours=("#ece6da", "#9aa3b5"), piece_fill=0.86, letters=LETTERS),
     planning=Planning(
         length_ratio=2.5, schedule_ratio=2.5, branching=lambda n: 30.0 if n == 8 else 18.0,
         profile=lambda n: area_profile(n * n) + (2 if n == 8 else 1), temperature=lambda n: 30 if n == 8 else 16,

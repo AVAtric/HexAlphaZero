@@ -9,7 +9,7 @@ import numpy as np
 from .config import MCTSConfig
 from .evaluator import Evaluator, NeuralEvaluator
 from .games.hex import HexState
-from .games import get_game
+from .games import GameSpec, get_game
 from .mcts import MCTS
 from .utils import model_from_checkpoint, resolve_device
 
@@ -21,12 +21,12 @@ class MoveInfo:
     top_moves: list[tuple[int, float, float]]  # (action, visit share, prior)
     principal_variation: list[int]
 
-    def describe(self, size: int, game: str = "hex") -> str:
-        name = get_game(game).move_name
+    def describe(self, state, game: GameSpec | None = None) -> str:
+        """The analysis in words, moves written as players write them in ``state``."""
+        game = game or get_game(getattr(state, "game", None))
         win = 50.0 * (self.value + 1.0)
-        top = ", ".join(f"{name(a, size)} {100 * v:.0f}%" for a, v, _ in self.top_moves)
-        pv = " ".join(name(a, size) for a in self.principal_variation)
-        return f"win prob {win:.1f}% | visits: {top} | pv: {pv}"
+        top = ", ".join(f"{game.move_text(state, a)} {100 * v:.0f}%" for a, v, _ in self.top_moves)
+        return f"win prob {win:.1f}% | visits: {top} | pv: {game.line_text(state, self.principal_variation)}"
 
 
 class AlphaZeroAgent:

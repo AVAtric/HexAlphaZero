@@ -39,4 +39,4 @@ simulations = 64
 baseline_simulations = 200
 
 [meta]
-description = "Los Alamos chess (6x6: no bishops, no castling, pawns move one square), 5x48 network. The agent stops giving away pieces within the first hours and then learns to checkmate. Several hours on a modern CPU or Apple Silicon Mac."
+description = "Los Alamos chess (6x6: no bishops, no castling, no double pawn step), 5x48 network. The quickest way to train a chess agent; progress is measured against the rollout MCTS."

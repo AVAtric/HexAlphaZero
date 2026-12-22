@@ -1,0 +1,42 @@
+# AlphaZero for Reversi on a small 6x6 board (at most 32 moves): quick to learn on a CPU.
+run_name = "reversi6"
+seed = 0
+
+[game]
+name = "reversi"
+board_size = 6
+
+[model]
+channels = 32
+blocks = 4
+
+[mcts]
+num_simulations = 96
+fast_simulations = 24
+full_search_prob = 0.25
+dirichlet_alpha = 1.0
+leaf_batch_size = 8
+
+[selfplay]
+games_per_iteration = 128
+concurrent_games = 16
+num_workers = -1
+temperature_moves = 6
+
+[train]
+iterations = 80
+batch_size = 256
+lr = 2e-3
+min_lr = 1e-4
+replay_capacity = 100000
+min_replay_size = 1024
+sample_reuse = 4.0
+
+[eval]
+every = 5
+games = 24
+simulations = 64
+baseline_simulations = 200
+
+[meta]
+description = "Reversi on a 6x6 board, 4x32 network: a short first Reversi run on any computer. 6x6 is solved (White wins 20 to 16), which makes it a good test bed."

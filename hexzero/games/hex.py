@@ -318,8 +318,8 @@ def _expectation(n: int) -> str:
     if n <= 5:
         return "5x5 and smaller are learned almost perfectly within minutes."
     if n <= 7:
-        return ("On 7x7 the reference run beat a 400-simulation MCTS in 90 % of the games after about 10 "
-                "iterations and became clearly stronger than casual human players within 1 to 2 hours.")
+        return ("On 7x7 the reference run won 39 of 40 games against a 400-simulation MCTS after 10 iterations; "
+                "its 150 iterations took 46 minutes on an Apple Silicon Mac.")
     if n <= 9:
         return "9x9 needs many hours; expect steady progress, measured by the evaluation chart."
     return "Boards of 11x11 and larger need a GPU and days of training to play well."

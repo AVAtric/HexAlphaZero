@@ -158,7 +158,8 @@ SCHEMA: dict[str, dict] = {
                              "the number of training steps per iteration.", min=0.1, max=100.0, step=0.5),
     "train.steps_per_iteration": _f("Steps per iteration", "If > 0: a fixed number of training steps per "
                                     "iteration instead of sample reuse.", min=0),
-    "train.augment": _f("Augmentation", "Train on 180-degree rotated positions as well (Hex symmetry).",
+    "train.augment": _f("Augmentation", "Train on symmetric copies of the positions as well: rotated by 180 degrees (Hex), "
+                        "all rotations and reflections (Reversi); games without symmetry ignore it.",
                         type="bool"),
     "train.checkpoint_keep": _f("Checkpoints kept", "Rolling iteration checkpoints that are kept.", min=1),
     "train.checkpoint_milestone_every": _f("Milestone every", "Every N-th iteration checkpoint is kept "

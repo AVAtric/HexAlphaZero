@@ -59,8 +59,13 @@ class Look:
     then where it goes). ``pieces``: board value -> picture name in ``hexzero/desktop/pieces``;
     ``crowned``: values drawn with a crown on the picture (checkers kings). ``setup``: the pieces of
     the position editor, ``(value, label)``. ``colours``: text colours of player +1 and -1 on the dark
-    window. ``light``/``dark``/``hover``: colours of the squares. ``piece_scale``: picture size per
-    square. ``letters``: piece letters for the flat pieces drawn when a picture is missing."""
+    window. ``light``/``dark``/``hover``: colours of the squares. ``piece_fill``: how much of a square
+    the largest piece of the set covers (what is seen of it, without the picture's margin and shadow).
+    ``letters``: piece letters for the flat pieces drawn when a picture is missing. ``move_numbers``:
+    stones carry the number of their move (default: games where stones are placed and stay).
+    ``grid``: colour of lines between the squares (a board of one colour). ``rows_from_top``: row 1 is
+    the top row (Othello), else the bottom row (chess, draughts). ``show_legal``: mark the legal moves
+    of the player to move."""
     style: str = "squares"
     playable: str = "all"
     input: str = "move"
@@ -71,13 +76,17 @@ class Look:
     light: str = "#b9b2a3"
     dark: str = "#6f7889"
     hover: str = "#8592a8"
-    piece_scale: float = 0.82
+    piece_fill: float = 0.8
     letters: Mapping[int, str] = field(default_factory=dict)
+    move_numbers: bool | None = None
+    grid: str = ""
+    rows_from_top: bool = False
+    show_legal: bool = False
 
     @property
     def numbered(self) -> bool:
-        """Stones that never move can carry the number of their move."""
-        return self.input == "place"
+        """Stones that never move or change can carry the number of their move."""
+        return self.input == "place" if self.move_numbers is None else self.move_numbers
 
 
 @dataclass(frozen=True)
@@ -114,7 +123,7 @@ class GameSpec:
     default_size: int
     planes: int                      # compact input planes of ``encode()``
     policy_planes: int               # network policy outputs per square
-    symmetry: str                    # "rot180": a 180-degree rotation is a symmetry of the data; "none"
+    symmetry: str                    # symmetries of the canonical data: "rot180", "dihedral" (all 8), "none"
     players: tuple[str, str]         # names of player +1 and player -1
     draws: bool
     rules: str
@@ -131,6 +140,8 @@ class GameSpec:
     prune: Callable[[Any], Any] | None = None  # canonical planes (torch) -> actions that are never legal
     size_name: Callable[[int], str] | None = None  # how a board size is called ("8x8", "Los Alamos 6x6")
     describe: Callable[[Any, int], str] | None = None  # (state, action) -> the move as players write it
+    passes: bool = False             # a player without a move passes (else the same player moving twice
+                                     # continues a move, as a checkers multi-jump)
 
     # ------------------------------------------------------------- shape
     @property
@@ -187,8 +198,32 @@ class GameSpec:
         """The move as players write it in this position (chess: ``Nf3``, ``O-O``, ``e8=Q+``)."""
         return self.describe(state, int(action)) if self.describe else self.move_name(action, state.size)
 
-    def parse_move(self, text: str, size: int) -> int:
-        return self.from_str(text, size)
+    def line_text(self, state, moves, limit: int | None = None) -> str:
+        """A line of moves from ``state``, each written in its own position."""
+        s, out = state.copy(), []
+        for m in list(moves)[:limit]:
+            try:
+                out.append(self.move_text(s, m))
+                s.play(int(m))
+            except ValueError:  # not legal here (an old analysis): the plain notation, and stop
+                out.append(self.move_name(m, state.size))
+                break
+        return " ".join(out)
+
+    def parse_move(self, text: str, size: int, state=None) -> int:
+        """A move from text: the game's own notation (``e2-e4``), or, given the position, the move as
+        players write it (``e4``, ``Nf3``, ``O-O``, ``c3xa1``); check and comment marks are ignored."""
+        try:
+            return self.from_str(text, size)
+        except ValueError:
+            if state is None:
+                raise
+        clean = lambda t: t.strip().rstrip("+#!?")  # noqa: E731
+        want = {"0-0": "O-O", "0-0-0": "O-O-O"}.get(clean(text), clean(text))
+        found = [a for a in state.legal_actions() if clean(self.move_text(state, a)) == want]
+        if len(found) == 1:
+            return found[0]
+        raise ValueError(f"{text!r} is not a legal move here")
 
     def replay(self, moves: Iterable[int], size: int):
         """The position after ``moves``; raises ``ValueError`` for an illegal move."""

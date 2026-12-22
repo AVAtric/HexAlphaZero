@@ -39,4 +39,4 @@ simulations = 64
 baseline_simulations = 200
 
 [meta]
-description = "Checkers on a 6x6 board, 4x32 network: learns sound play in about an hour on a CPU. A good first checkers run."
+description = "Checkers on a 6x6 board, 4x32 network: a short first Checkers run on any computer."

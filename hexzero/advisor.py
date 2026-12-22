@@ -56,8 +56,9 @@ def estimate(values: dict, knowledge: dict) -> dict:
         if model:
             rate = 1.0 / linear_time(model, cost / REF_COST)
         else:
-            t_ref = 1.0 / PRIOR["inprocess_rate"].get(device, 3000.0)
-            rate = 1.0 / (t_ref * (PRIOR["inprocess_fixed"] + (1 - PRIOR["inprocess_fixed"]) * cost / REF_COST))
+            t_ref = 1.0 / PRIOR["inprocess_rate"].get(device, 5000.0)
+            fixed = PRIOR["inprocess_fixed"].get(device, 0.9)
+            rate = 1.0 / (t_ref * (fixed + (1 - fixed) * cost / REF_COST))
         measured.append(bool(model) and any(c / 3 <= cost <= c * 3 for c in model.get("costs", [])))
     selfplay_s = positions / max(rate, 1e-9)
     samples = sp["games_per_iteration"] * length * values["mcts"]["full_search_prob"]

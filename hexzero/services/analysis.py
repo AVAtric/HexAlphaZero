@@ -180,6 +180,7 @@ class Analyzer:
             priors, values = evaluator.evaluate([state])
             result["prior"] = [float(x) for x in priors[0]]
             result["net_value"] = float(values[0])
+            result["rollout"] = player == ROLLOUT  # no network: the "intuition" is uniform, the value one playout
             if simulations <= 0:
                 result["best"] = int(np.argmax(priors[0]))
                 result["value"] = float(values[0])

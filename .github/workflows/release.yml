@@ -100,7 +100,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: OSXarm64, os: macos-15,       torch_index: "" }
+          - { name: OSXarm64, os: macos-26,       torch_index: "" }
           - { name: win64,    os: windows-latest, torch_index: "https://download.pytorch.org/whl/cpu" }
           - { name: linux64,  os: ubuntu-22.04,   torch_index: "https://download.pytorch.org/whl/cpu" }
     defaults:

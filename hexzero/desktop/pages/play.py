@@ -166,7 +166,8 @@ class PlayPage(Page):
         self.cr_visits = self.view.board(boards, coords=False, height=px(150), min_radius=4, background=theme.PANEL)
         self.cr_prior.grid(row=0, column=0, sticky="ew")
         self.cr_visits.grid(row=0, column=1, sticky="ew")
-        ttk.Label(boards, text="Intuition: the network alone", style="Small.TLabel").grid(row=1, column=0)
+        self.cr_prior_caption = ttk.Label(boards, text="Intuition: the network alone", style="Small.TLabel")
+        self.cr_prior_caption.grid(row=1, column=0)
         self.cr_visits_caption = ttk.Label(boards, text="After the search", style="Small.TLabel")
         self.cr_visits_caption.grid(row=1, column=1)
         from ..widgets import Stats
@@ -460,7 +461,8 @@ class PlayPage(Page):
             who = " (you)" if self.human_turn() else "" if self.mode_key() == "hvh" else \
                 " (paused)" if self.mode_key() == "ava" and self.paused else " (agent thinking...)"
             again = len(self.states) > 1 and self.states[-2].to_play == self.to_play()
-            more = "  -  the same piece captures again" if again else ""
+            more = "" if not again else f"  -  {v.player(-self.to_play())} has no move and passes" \
+                if v.spec.passes else "  -  the same piece captures again"
             self.turn.configure(text=f"{side} to move{who}{more}" + ("  -  analysing..." if self.thinking and self.human_turn() else ""),
                                 foreground=v.colour(self.to_play()))
         self.eval_bar.set(float(w) if over else self._latest_value())
@@ -548,7 +550,10 @@ class PlayPage(Page):
         self.cr_visits_caption.configure(text=f"After {d['simulations']} simulations")
         win = lambda v: f"{50 * (v + 1):.0f}%"  # noqa: E731
         sps = round(d["simulations"] / d["seconds"]) if d.get("seconds") else 0
-        self.cr_stats.set([(f"Win chance {side}", win(d["value"])), ("Network alone", win(d["net_value"])),
+        rollout = d.get("rollout", False)
+        self.cr_prior_caption.configure(text="No network: every move alike" if rollout else "Intuition: the network alone")
+        self.cr_stats.set([(f"Win chance {side}", win(d["value"])),
+                           ("One random playout" if rollout else "Network alone", win(d["net_value"])),
                            ("Positions / s", f"{sps:,}"), ("Tree: nodes, depth", f"{d['tree']['nodes']}, {d['tree']['depth']}")])
         self.cr_trace.set([(f"win chance {side}", [(t["simulations"], (t["value"] + 1) / 2) for t in d["trace"]],
                             self.view.colour(d["to_play"]))],

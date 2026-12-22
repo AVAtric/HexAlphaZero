@@ -39,4 +39,4 @@ simulations = 64
 baseline_simulations = 200
 
 [meta]
-description = "Chess on the 8x8 board, 6x64 network. Expect beginner's play after about a day on a CPU; good play needs a GPU and many days. Start with chess6 to see progress sooner."
+description = "Chess on the 8x8 board, 6x64 network. A GPU and days of training are needed for good play; start with chess6 to see progress sooner."

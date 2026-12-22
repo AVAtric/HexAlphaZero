@@ -41,6 +41,49 @@ def machine_id() -> str:
     return f"{platform.system()}-{platform.machine()}-{os.cpu_count() or 0}cpu"
 
 
+ENVIRONMENT_FILE = "environment.json"
+
+
+def source_commit() -> str | None:
+    """Git commit of the source when HexAlphaZero runs from a checkout (``None`` in an installed or
+    bundled copy). Reads ``.git`` directly: no git program needed."""
+    git = Path(__file__).resolve().parent.parent / ".git"
+    try:
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head
+        ref = head[5:]
+        if (git / ref).is_file():
+            return (git / ref).read_text().strip()
+        for line in (git / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return line.split()[0]
+    except OSError:
+        pass
+    return None
+
+
+def environment(device) -> dict:
+    """What produced a run's results: software versions, source commit, device and machine."""
+    from . import __version__
+    return {"started": time.time(), "hexalphazero": __version__, "source_commit": source_commit(),
+            "python": platform.python_version(), "torch": torch.__version__, "numpy": np.__version__,
+            "device": str(device), "cuda": torch.version.cuda if torch.cuda.is_available() else None,
+            "platform": platform.platform(), "processor": platform.processor() or platform.machine(),
+            "cpus": os.cpu_count(), "machine": machine_id()}
+
+
+def record_environment(run_dir: Path, device, start_iteration: int) -> None:
+    """Append this session (a start or a resume) to ``environment.json`` of the run."""
+    path = run_dir / ENVIRONMENT_FILE
+    try:
+        sessions = json.loads(path.read_text(encoding="utf-8")).get("sessions", [])
+    except (OSError, ValueError, AttributeError):
+        sessions = []
+    sessions.append({**environment(device), "start_iteration": start_iteration})
+    write_json_atomic(path, {"sessions": sessions})
+
+
 def write_json_atomic(path: Path, data) -> None:
     # A per-process temp name: the GUI and the training process may both write status.json.
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
@@ -85,6 +128,7 @@ class AlphaZeroPipeline:
         self._write_config()
         if template and not (resume and (self.run_dir / TEMPLATE_FILE).exists()):
             write_json_atomic(self.run_dir / TEMPLATE_FILE, {"template": template, "created": time.time()})
+        record_environment(self.run_dir, self.device, self.start_iteration)
         self.metrics = MetricsWriter(self.run_dir, cfg.tensorboard)
         self.selfplay = SelfPlayEngine(cfg, self.device)
         log.info("game=%s device=%s parameters=%s board=%dx%d run_dir=%s", self.game.name, self.device,
@@ -329,7 +373,9 @@ class AlphaZeroPipeline:
         self._save(it)
         metrics["iteration_seconds"] = time.perf_counter() - t0
         # context for the learning engine (strings are kept out of TensorBoard by MetricsWriter)
-        metrics.update({"device": str(self.device), "selfplay/workers": self.selfplay.workers,
+        # workers that played (more workers than games leaves some idle: their speed is not measured)
+        busy = min(self.selfplay.workers, self.cfg.selfplay.games_per_iteration)
+        metrics.update({"device": str(self.device), "selfplay/workers": busy,
                         "machine": machine_id()})
         self.metrics.write(it, metrics)
         if "train/loss" in metrics:

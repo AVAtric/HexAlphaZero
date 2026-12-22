@@ -51,8 +51,11 @@ PRIOR = {
     # launches) plus a part proportional to the network cost. The prior splits t(1) by "fixed".
     "selfplay_rate_per_worker": 2100.0,   # network evaluations per second and self-play worker at REF_COST
     "selfplay_fixed": 0.35,
-    "inprocess_rate": {"cpu": 3000.0, "mps": 4000.0, "cuda": 20000.0},
-    "inprocess_fixed": 0.5,
+    # Self-play in the training process, all games batched (selfplay.num_workers = 0). Measured on an
+    # Apple M-series Mac (hex7 and hex11 templates): 188 / 1404 us per evaluation on the CPU, 108 / 211 us
+    # on MPS, i.e. the search in Python dominates on a GPU. CUDA is assumed to behave like MPS.
+    "inprocess_rate": {"cpu": 5300.0, "mps": 9300.0, "cuda": 12000.0},
+    "inprocess_fixed": {"cpu": 0.6, "mps": 0.94, "cuda": 0.9},
     "train_step": {"cpu": 0.32, "mps": 0.047, "cuda": 0.02},  # seconds per step, batch 256 at REF_COST
     "train_fixed": 0.3,
     "eval_exponent": 0.6,                 # evaluation work grows sub-linearly with the network cost
@@ -73,6 +76,9 @@ AB_FIXED = ["game.name", "game.board_size", "model.blocks", "model.channels", "e
 def size_key(values: dict) -> str:
     """Key of a game and board size in the knowledge (Hex keeps the plain size of older versions)."""
     return get_game(game_of(values)).size_key(values["game"]["board_size"])
+
+
+MIN_LENGTH_ITERATIONS = 3   # runs shorter than this say nothing about the game length of trained play
 
 
 def prior_length_ratio(game: str) -> float:
@@ -162,8 +168,20 @@ def fit_linear(points: list[tuple[float, float]], prior_fixed: float) -> tuple[f
     return prior_fixed * scale, (1 - prior_fixed) * scale
 
 
+EXTRAPOLATE = 3.0   # a fitted speed model is trusted within this factor of its measured costs
+
+
 def linear_time(model: dict, x: float) -> float:
-    return model["a"] + model["b"] * x
+    """Seconds at relative cost ``x`` from a model ``t = a + b x``. Far outside the measured costs
+    the fitted slope is not reliable: the time is then anchored at the nearest measured cost and
+    extrapolated with the prior's split between fixed and cost-proportional time (``model["fixed"]``)."""
+    xs = [c / REF_COST for c in model.get("costs") or ()]
+    fixed = model.get("fixed")
+    if not xs or fixed is None or min(xs) / EXTRAPOLATE <= x <= max(xs) * EXTRAPOLATE:
+        return model["a"] + model["b"] * x
+    x0 = min(max(x, min(xs)), max(xs))
+    shape = lambda v: fixed + (1 - fixed) * v  # noqa: E731
+    return (model["a"] + model["b"] * x0) * shape(x) / shape(x0)
 
 
 def near_value(component: dict, x: float, factor: float = 3.0) -> tuple[float, bool]:
@@ -222,6 +240,8 @@ def summarize_run(run: Path) -> dict | None:
     for r in rows:
         secs = r.get("selfplay/seconds")
         workers = r.get("selfplay/workers", legacy_workers)
+        if workers:  # older runs recorded idle workers too (more workers than games)
+            workers = min(int(workers), cfg["selfplay"]["games_per_iteration"])
         machine = r.get("machine")
         if _finite(secs) and secs > 0 and _finite(r.get("selfplay/nn_positions_per_sec")) and workers is not None:
             out["selfplay"].append({"rate": r["selfplay/nn_positions_per_sec"], "workers": int(workers),
@@ -423,6 +443,7 @@ def _speed_model(runs: list[dict], here: str) -> dict:
     if pts:
         a, b = fit_linear([(c / REF_COST, 1.0 / rate) for c, rate in pts], PRIOR["selfplay_fixed"])
         selfplay = {"a": a, "b": b, "source": "measured", "samples": len(pts), "costs": [p[0] for p in pts],
+                    "fixed": PRIOR["selfplay_fixed"],
                     "note": f"measured in {len(pts)} run(s): {1 / (a + b):,.0f} evaluations/s per worker "
                             "for the 7x7 reference network"}
     else:
@@ -431,8 +452,9 @@ def _speed_model(runs: list[dict], here: str) -> dict:
                     "note": "default from the reference machine (no runs measured on this computer yet)"}
     inprocess = {}
     for dev, p in inproc.items():
-        a, b = fit_linear([(c / REF_COST, 1.0 / rate) for c, rate in p], PRIOR["inprocess_fixed"])
-        inprocess[dev] = {"a": a, "b": b, "samples": len(p), "costs": [c for c, _ in p]}
+        fixed = PRIOR["inprocess_fixed"].get(dev, 0.9)
+        a, b = fit_linear([(c / REF_COST, 1.0 / rate) for c, rate in p], fixed)
+        inprocess[dev] = {"a": a, "b": b, "samples": len(p), "costs": [c for c, _ in p], "fixed": fixed}
     # training step time per device
     train = {}
     for dev in ("cpu", "mps", "cuda"):
@@ -441,15 +463,18 @@ def _speed_model(runs: list[dict], here: str) -> dict:
         if p:
             a, b = fit_linear(p, PRIOR["train_fixed"])
             train[dev] = {"a": a, "b": b, "source": "measured", "samples": len(p),
-                          "costs": sorted({round(x[0] * REF_COST) for x in p})}
+                          "costs": sorted({round(x[0] * REF_COST) for x in p}), "fixed": PRIOR["train_fixed"]}
         else:
             s = PRIOR["train_step"][dev]
             train[dev] = {"a": PRIOR["train_fixed"] * s, "b": (1 - PRIOR["train_fixed"]) * s,
                           "source": "default", "samples": 0, "costs": []}
+    # Game length changes as the network learns: games of an untrained network are far longer. A run
+    # counts from its third iteration on, and its first quarter (the untrained start) is left out.
     lengths: dict[str, list[float]] = {}
     for r in runs:
-        if r["length_ratio"]:
-            lengths.setdefault(r["size_key"], []).append(_median(r["length_ratio"]))
+        lr = r["length_ratio"]
+        if len(lr) >= MIN_LENGTH_ITERATIONS:
+            lengths.setdefault(r["size_key"], []).append(_median(lr[len(lr) // 4:]))
     all_len = [x for v in lengths.values() for x in v]
     pps = [(r["sims"], _median(r["positions_per_sim"])) for r in runs if r["positions_per_sim"]]
     ev = [(r["cost"], _median(r["eval_cost"])) for r in runs if _same_machine(r["machine"], here) and r["eval_cost"]]
@@ -486,7 +511,7 @@ def _divergence_insights(runs: list[dict]) -> list[dict]:
     for (game, n, cost), (lr, where) in worst.items():
         board = board_text(game, n)
         out.append(_insight(
-            f"divergence:{'' if game == 'hex' else game}{n}:{cost}:{lr:.3g}", "divergence", "certain",
+            f"divergence:{get_game(game).size_key(n)}:{cost}:{lr:.3g}", "divergence", "certain",
             f"Learning rate {lr:.2g} is too high for {board} with this network size",
             f"The loss became invalid in run {where}; the run recovered by halving the learning rate. "
             f"Templates for {board} with a similar network should start at {lr / 2:.2g} or lower.",
@@ -570,7 +595,7 @@ def _ab_insights(runs: list[dict], here: str) -> list[dict]:
                 need = max(0, 3 - nb) + max(0, 3 - nw)
                 detail += (f" Not enough evidence yet: {need} more run(s) that differ only in this value "
                            "(copy the template, change just this value, train both) let the software decide.")
-            out.append(_insight(f"ab:{param}:{best}>{worse}:{'' if game == 'hex' else game}{n}", "ab", conf,
+            out.append(_insight(f"ab:{param}:{best}>{worse}:{get_game(game).size_key(n)}", "ab", conf,
                                 f"{label} = {best} learned faster than {label} = {worse} on {board}", detail,
                                 {"game": game, "board_size": n, "fixed": {k: fixed[k] for k in ("model.blocks", "model.channels")}},
                                 {"param": param, "better": best, "worse": worse}))
